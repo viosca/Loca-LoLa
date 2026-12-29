@@ -359,6 +359,112 @@ function runWaterfall(slots, phase, text, stop = false) {
     console.log("   ✔ 4. Reversed waterfall (AM -> IE -> EC -> Loca-LoLa), EC card-gen task yield, and AM-less SysConfig discovery verified");
 }
 
+// ----------------------------------------------------------------------------
+// 5. Tier-1 Grouped SysDict Startup Seeding, [OFF] Preservation, /lola --packs & Conlang Hook
+// ----------------------------------------------------------------------------
+{
+    const expectedIds = [
+        "locale-group-romance",
+        "locale-group-germanic",
+        "locale-group-slavic",
+        "locale-group-cjk",
+        "locale-group-south-se-asia"
+    ];
+
+    // 5a. Turn-1 seeding creates all 5 Tier-1 SysDict cards with keys === "" and priority: 15
+    const cards = [];
+    const info = { actionCount: 1, maxChars: 4000, useCacheEfficient: false };
+    const st = {};
+    const slot = createSlotVM(cards, info, [], st);
+    vm.runInContext(lolaCode, slot.ctx);
+    vm.runInContext(`LocaLoLa("input", "Hello world.")`, slot.ctx);
+    const seeded = cards.filter(c => c.type === "SysDict");
+    assert.strictEqual(seeded.length, 5, `Expected 5 seeded Tier-1 SysDict cards, got ${seeded.length}`);
+    for (const c of seeded) {
+        assert.strictEqual(c.keys, "", `Seeded SysDict '${c.title}' must have empty keys`);
+        assert(/priority:\s*15\b/.test(c.entry), `Seeded SysDict '${c.title}' must have priority: 15`);
+    }
+    for (const id of expectedIds) {
+        assert(seeded.some(c => c.entry.includes(`id: ${id}`)), `Missing seeded pack id: ${id}`);
+    }
+
+    // 5b. Idempotency + [OFF] preservation + /lola --packs re-seeding
+    vm.runInContext(`LocaLoLa("input", "Next turn.")`, slot.ctx);
+    assert.strictEqual(cards.filter(c => c.type === "SysDict").length, 5, "Second turn must not duplicate seeded packs");
+
+    const rom = cards.find(c => c.entry.includes("id: locale-group-romance"));
+    rom.title = "Dict: Romance Languages [OFF]";
+    st.LocalizedLanguages.packsSeeded = false;
+    vm.runInContext(`LocaLoLa("input", "Third turn.")`, slot.ctx);
+    assert.strictEqual(cards.filter(c => c.type === "SysDict").length, 5, "[OFF] pack must not be duplicated");
+
+    // Delete germanic card and re-seed via /lola --packs
+    const germIdx = cards.findIndex(c => c.entry.includes("id: locale-group-germanic"));
+    cards.splice(germIdx, 1);
+    assert.strictEqual(cards.filter(c => c.type === "SysDict").length, 4);
+    vm.runInContext(`LocaLoLa("input", "/lola --packs")`, slot.ctx);
+    const packsOut = vm.runInContext(`LocaLoLa("output", "")`, slot.ctx);
+    assert(packsOut.includes("Seeded 1 missing"), `/lola --packs should report 1 re-seeded pack, got: ${packsOut}`);
+    assert.strictEqual(cards.filter(c => c.type === "SysDict").length, 5);
+
+    // 5c. Continue / onContext-only seeding & foreign stop===true guard
+    const cardsCtx = [];
+    const stCtx = {};
+    const slotCtx = createSlotVM(cardsCtx, { actionCount: 1, maxChars: 4000, useCacheEfficient: false }, [], stCtx);
+    vm.runInContext(lolaCode, slotCtx.ctx);
+    vm.runInContext(`LocaLoLa("context", "Recent Story:\\nContinue...", true)`, slotCtx.ctx);
+    assert.strictEqual(cardsCtx.filter(c => c.type === "SysDict").length, 0, "stop===true must skip seeding");
+    vm.runInContext(`LocaLoLa("context", "Recent Story:\\nContinue...", false)`, slotCtx.ctx);
+    assert.strictEqual(cardsCtx.filter(c => c.type === "SysDict").length, 5, "onContext must seed on Continue turns");
+
+    // 5d. Custom / Conlang language hook (lola.language) + persistence + Language Code emission
+    const cardsConlang = [
+        {
+            type: "SysDict",
+            title: "Dict: High Elvish",
+            keys: "",
+            entry: "id: conlang-high-elvish\nlang: *\npriority: 20",
+            description: [
+                "lola.language:",
+                "  name: High Elvish",
+                "  code: x-elvish",
+                "  directives: \"Write all prose and dialogue in High Elvish.\"",
+                "  reminder: \"Respond in High Elvish.\""
+            ].join("\n")
+        }
+    ];
+    const stCon = {};
+    const infoCon = { actionCount: 1, maxChars: 4000, useCacheEfficient: false };
+    let slotCon = createSlotVM(cardsConlang, infoCon, [], stCon);
+    vm.runInContext(lolaCode, slotCon.ctx);
+    vm.runInContext(`LocaLoLa("input", "/lola High Elvish")`, slotCon.ctx);
+    const conOut = vm.runInContext(`LocaLoLa("output", "")`, slotCon.ctx);
+    assert(conOut.includes("High Elvish (x-elvish)"), `Expected High Elvish (x-elvish), got: ${conOut}`);
+    const cfgCon = cardsConlang.find(c => c.title.startsWith("Loca-LoLa"));
+    assert(cfgCon && cfgCon.entry.includes("> Language Code: x-elvish"), "SysConfig must emit '> Language Code: x-elvish'");
+
+    // Simulate next VM turn: persisted custom language must NOT be wiped back to english!
+    slotCon = createSlotVM(cardsConlang, { actionCount: 2, maxChars: 4000, useCacheEfficient: false }, [], stCon);
+    vm.runInContext(lolaCode, slotCon.ctx);
+    assert.strictEqual(stCon.LocalizedLanguages.language, "high elvish", "Custom conlang must persist across turns");
+    assert.strictEqual(vm.runInContext(`AIDDict.getActiveLang()`, slotCon.ctx), "x-elvish", "AIDDict detects x-elvish via Language Code");
+
+    // 5e. Help hook override via lola.ui.help
+    cardsConlang.push({
+        type: "SysDict",
+        title: "Dict: LoLa Help Override",
+        keys: "",
+        entry: "id: lola-help-test\nlang: *\npriority: 30",
+        description: "lola.ui:\n  help: |\n    Custom Help Line 1\n    Custom Help Line 2"
+    });
+    vm.runInContext(`AIDDict.clearCache()`, slotCon.ctx);
+    vm.runInContext(`LocaLoLa("input", "/lola -h")`, slotCon.ctx);
+    const helpOut = vm.runInContext(`LocaLoLa("output", "")`, slotCon.ctx);
+    assert(helpOut.includes("Custom Help Line 1") && helpOut.includes("Custom Help Line 2"), `Expected custom lola.ui.help, got: ${helpOut}`);
+
+    console.log("   ✔ 5. Tier-1 startup seeding, [OFF] preservation, /lola --packs, conlang hook & help override verified");
+}
+
 console.log("\n==================================================================");
 console.log("  🎉 ALL LOCA-LOLA & 4-SLOT WATERFALL TESTS PASSED (100% SUCCESS)");
 console.log("==================================================================");
