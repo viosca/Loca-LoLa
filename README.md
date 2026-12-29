@@ -14,8 +14,10 @@ Modularized for the Entity Ecosystem (`AID-Modules` / `Entity-Cards` / `Inner-En
 Once `Loca-LoLa` is published as a loadable script on AI Dungeon, you can attach it directly to any **Adventure** or **Scenario** without copying code:
 1. Open your Adventure or Scenario settings and go to **Gameplay → Scripts** (or the **Script Manager / Script Loader** menu).
 2. Add **Loca-LoLa** (search for `Loca-LoLa` or paste its script link/ID) and make sure it is toggled **ON**.
-3. **Set Run Order (Top → Bottom):** Place **`Loca-LoLa` last**, below `AID-Modules`, `Entity-Cards`, and `Inner-Entity`:
-   `AID-Modules` (Slot 1) → `Entity-Cards` / `Inner-Entity` *(either order)* → `Loca-LoLa` **(Last)**
+3. **Set Run Order (Top → Bottom):** Place **`Loca-LoLa` last**, below `AID-Modules`, `Entity-Cards`, `Inner-Entity`, and any compatible third-party scripts:
+   `AID-Modules` (Slot 1) → `Entity-Cards` / `Inner-Entity` / third-party scripts *(either order)* → `Loca-LoLa` **(Last)**
+
+   > **Third-Party Script Compatibility:** The Entity Ecosystem is compatible with other waterfall-friendly scripts—such as `@a_yapper`'s **BONDS** and **Neme.sys**—as long as they run **above `Loca-LoLa`** in the middle slots (so they see canonical English context headers before `Loca-LoLa` localizes the prompt).
 
 *(Optional: Add any `type: "SysDict"` locale or genre Story Cards from [`aid-stdio/examples/dict-packs/`](https://github.com/viosca/aid-stdio/tree/feat/dictionary-packs/examples/dict-packs) to localize `EC` & `IE` word lists automatically.)*
 
