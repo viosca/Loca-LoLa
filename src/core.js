@@ -22521,18 +22521,18 @@ function LocaLoLa(hook, str, inStop) {
 
     const resolveLanguageChoice = (rawChoice) => {
         const choice = formatLanguage(rawChoice);
-        if (choice.length < 2) {
-            if (typeof S.SCENARIO_CONTENT_LANGUAGE !== "string") return en;
-            const scenLang = formatLanguage(S.SCENARIO_CONTENT_LANGUAGE);
-            return (scenLang in factories) ? scenLang : en;
-        }
-        if (choice in factories) return choice;
         if (/^\?+$/.test(choice.replace(/\s+/g, ""))) {
             const st = getState();
             const cur = st?.LocalizedLanguages?.language || en;
             const options = Object.keys(factories).filter(lang => lang !== cur);
             return options[Math.floor(Math.random() * options.length)];
         }
+        if (choice.length < 2) {
+            if (typeof S.SCENARIO_CONTENT_LANGUAGE !== "string") return en;
+            const scenLang = formatLanguage(S.SCENARIO_CONTENT_LANGUAGE);
+            return (scenLang in factories) ? scenLang : en;
+        }
+        if (choice in factories) return choice;
         const scores = [];
         for (const lang in factories) {
             const tln = translations[lang];
@@ -22843,7 +22843,9 @@ function LocaLoLa(hook, str, inStop) {
         let flags = { help: false, version: false, info: false, on: false, off: false, list: false };
         let targetArg = "";
 
-        if (Getopt && typeof Getopt.parse === "function") {
+        if (/^\?+$/.test(rawRest)) {
+            targetArg = rawRest;
+        } else if (Getopt && typeof Getopt.parse === "function") {
             const parsed = Getopt.parse(rawRest, {
                 "help|h|?": { type: "boolean" },
                 "version|v": { type: "boolean" },
@@ -22971,7 +22973,11 @@ function LocaLoLa(hook, str, inStop) {
         const turnCtx = Stdio && typeof Stdio.beginModuleInput === "function"
             ? Stdio.beginModuleInput(MOD_ID, workText, env)
             : null;
-        const cleanCmd = turnCtx ? turnCtx.cleanCommand : String(workText || "").trim();
+        let cleanCmd = turnCtx ? turnCtx.cleanCommand : String(workText || "").trim();
+        if (/^\/(?:loca-?lola|lola|localized-languages)$/i.test(cleanCmd)
+            && /^\/(?:loca-?lola|lola|localized-languages)\s+\?+/i.test(String(workText || "").replace(/^>\s*You\s+(?:say\s+)?["“]?/i, "").trim())) {
+            cleanCmd = `${cleanCmd} ?`;
+        }
 
         if (/^\/(?:loca-?lola|lola|localized-languages)(?:\s|$)/i.test(cleanCmd)) {
             const reply = handleSlashCommand(cleanCmd);
