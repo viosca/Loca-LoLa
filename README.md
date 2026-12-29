@@ -1,4 +1,7 @@
 # Loca-LoLa — Modular Localized Languages (CSCP + Optimized Context)
+
+![Loca-LoLa Hero Banner](assets/hero-banner.jpg)
+
 Originally created as **Localized Languages (LoLa) v1.0.2** by **LewdLeah** ❤️  
 Modularized for the Entity Ecosystem (`AID-Modules` / `Entity-Cards` / `Inner-Entity`) by **Randy Viosca (@Random_Variable)**
 
