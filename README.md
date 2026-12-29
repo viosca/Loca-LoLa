@@ -1,7 +1,24 @@
-# Localized Languages (LoLa)
-Made by LewdLeah ❤️
-## Overview
-Localized Languages (LoLa) is a context overhaul script for playing AI Dungeon in your language of choice. LoLa also improves player inputs and supports (optional) [Auto-Cards](https://github.com/LewdLeah/Auto-Cards) integration. It’s free and open-source for anyone to use however they see fit. Creators are welcome to use LoLa for multilingual accessibility in their published scenarios. Fully compliant with international standard ISO 639-1 and more~ ❤️
+# Loca-LoLa — Modular Localized Languages (CSCP + Optimized Context)
+Originally created as **Localized Languages (LoLa) v1.0.2** by **LewdLeah** ❤️  
+Modularized for the Entity Ecosystem (`AID-Modules` / `Entity-Cards` / `Inner-Entity`) by **Randy Viosca (@Random_Variable)**
+
+---
+
+## What Loca-LoLa Adds
+* **CSCP v1.2 & Waterfall Citizenship:** Registers as `"loca-lola"` (`provides: ["localization"]`) via `loadCSCP()`, honors `cscp.isForeignCommand()` (never translates `/ec`, `/ie`, or `/aid-modules` commands), and yields context rewriting during foreign structured LLM tasks (`EC` card generation / `IE` thought turns).
+* **Optimized Context Support (`info.useCacheEfficient === true`):** Automatically routes `<SYSTEM lang="...">`, directives, and reminders through a dynamically keyed `SysConfig` card (`Loca-LoLa OC Directive — do not edit`) when AI Dungeon discards `onModelContext` return values, and deactivates it cleanly when Optimized Context is off or a foreign task is active.
+* **`/lola` CLI + `AIDStdio` (`FD 0-4` Redirections):** Use `/lola <language|iso|?>`, `/lola --list [query]`, `/lola --on|--off`, `/lola -i`, `/lola -v`, `/lola -h` (with `>-toast`, `0>null`, etc.) alongside legacy `{Language: <language>}` syntax.
+* **`AIDDict` Locale Broadcasting:** Broadcasts the active ISO 639-1 code (`es`, `de`, `ja`, etc.) via CSCP (`spec.lang`) and `Loca-LoLa [ON]` (`SysConfig`) so `Entity-Cards` and `Inner-Entity` automatically activate matching `type: "SysDict"` locale packs (self-healing back to `en` if paused or removed).
+
+### Recommended Run Order (Script Manager)
+`AID-Modules` (Slot 1) → `Entity-Cards` / `Inner-Entity` *(either order)* → `Loca-LoLa` **(Last)**
+
+Install [`src/library.js`](src/library.js) in **Library**, [`src/input.js`](src/input.js) in **Input**, [`src/context.js`](src/context.js) in **Context**, and [`src/output.js`](src/output.js) in **Output**.
+
+---
+
+## Original Overview (LewdLeah)
+Localized Languages (LoLa) is a context overhaul script for playing AI Dungeon in your language of choice. It’s free and open-source for anyone to use however they see fit. Creators are welcome to use LoLa for multilingual accessibility in their published scenarios. Fully compliant with international standard ISO 639-1 and more~ ❤️
 ## Supported Languages
 <details>
 <summary>Expand to view the full list of supported languages! 🌐</summary>
