@@ -319,64 +319,53 @@ Localized Languages (LoLa) is a context overhaul script for playing AI Dungeon i
 ## Permission
 LoLa is both free and open-source for anyone to use within their own scenarios or scripts, even including published works. You have my full permission to use, copy, or modify LoLa. Please enjoy! ❤️
 ## Scenario Script Installation Guide
+
+### Recommended: Install via AI Dungeon Script Manager
+1. Open your **Scenario** or **Adventure** on [AI Dungeon](https://aidungeon.com/) and go to **Gameplay → Scripts** (Script Manager / Script Loader).
+2. Add **Loca-LoLa** and ensure it is toggled **ON**.
+3. Place **`Loca-LoLa` last** in the run order (after `AID-Modules`, `Entity-Cards`, `Inner-Entity`, and any compatible third-party scripts such as `BONDS` or `Neme.sys`).
+4. **Players:** Switch languages anytime in-game with `/lola <language>` (e.g., `/lola español`, `/lola ?`) or `{Language: <language>}`.
+5. **Scenario Creators (the "Step 21" Tip):** Add `{Language: ${Select your (real) language or leave empty:}}` anywhere in your Scenario's **Opening** plot component so players get a built-in language prompt on adventure start (defaults to English if left blank).
+
+<details>
+<summary>Manual Copy-Paste Installation (Optional — Scenario Script Editor Tabs)</summary>
+
+If you prefer embedding `Loca-LoLa` directly into a Scenario's script tabs instead of using the Script Manager:
 1. Use the [AI Dungeon website](https://aidungeon.com/) on PC (or view as desktop if mobile-only)
 2. [Create a new scenario](https://help.aidungeon.com/faq/what-are-scenarios) or edit one of your existing scenarios
 3. Open the `DETAILS` tab at the top while editing your scenario
 4. Scroll down to `Scripting` and toggle ON → `Scripts Enabled`
 5. Select `EDIT SCRIPTS`
-6. Select the `Input` tab on the left
-7. Delete all code within said tab
-8. Copy and paste the following code into your empty `Input` tab:
+6. Copy [`src/input.js`](src/input.js) into the **`Input`** tab:
 ```javascript
-// Your "Input" tab should look like this
 const modifier = (text) => {
-  // Your other input modifier scripts go here (preferred)
-  text = AutoCards("input", text);
-  text = LocalizedLanguages("input", text);
-  // Your other input modifier scripts go here (alternative)
+  text = LocaLoLa("input", text);
   return { text };
 };
 modifier(text);
 ```
-9. Select the `Context` tab on the left
-10. Delete all code within said tab
-11. Copy and paste the following code into your empty `Context` tab:
+7. Copy [`src/context.js`](src/context.js) into the **`Context`** tab:
 ```javascript
-// Your "Context" tab should look like this
 const modifier = (text) => {
-  // Your other context modifier scripts go here (preferred)
-  [text, stop] = AutoCards("context", text, stop);
-  text = LocalizedLanguages("context", text);
-  // Your other context modifier scripts go here (risky)
+  [text, stop] = LocaLoLa("context", text, typeof stop !== "undefined" ? stop : false);
   return { text, stop };
 };
 modifier(text);
 ```
-12. Select the `Output` tab on the left
-13. Delete all code within said tab
-14. Copy and paste the following code into your empty `Output` tab:
+8. Copy [`src/output.js`](src/output.js) into the **`Output`** tab:
 ```javascript
-// Your "Output" tab should look like this
 const modifier = (text) => {
-  // Your other output modifier scripts go here (preferred)
-  text = AutoCards("output", text);
-  // Your other output modifier scripts go here (alternative)
+  text = LocaLoLa("output", text);
   return { text };
 };
 modifier(text);
 ```
-15. Select the `Library` tab on the left
-16. Delete all code within said tab
-17. Open the Library code (hyperlink below) in a new browser tab
-- [Library code](./src/library.js)
-18. Copy the *full* code from the page above and paste into your empty `Library` tab
-19. Click the big yellow `SAVE` button in the top right corner
-20. For private/personal use, submit `{Language: ???}` using Do/Say/Story (replace `???` with your language)
-21. When publishing scenarios, add `{Language: ${Select your (real) language or leave empty:}}` to the Opening
-22. Step 21 is optional, but still VERY important! (defaults to English if blank) ❤️
+9. Copy the full contents of [`src/library.js`](src/library.js) into the **`Library`** tab and click **SAVE**.
+
+</details>
 
 <details>
-<summary>Expand to learn why step 21 matters so much ℹ️</summary>
+<summary>Expand to learn why the Opening `{Language: ...}` placeholder ("Step 21") matters so much ℹ️</summary>
 ​
 
 TL;DR - It's about effective communication, a seamless user experience, and good alignment between player expectations and actual scenario gameplay.
@@ -393,11 +382,16 @@ Thanks for listening, sorry about the excessive wall of text. 😅
 </details>
 
 ## Useful Links
-### Simple demo scenario
-- [Localized Languages](https://play.aidungeon.com/scenario/AX2nXYIPzcKd/localized-languages)
-### My AI Dungeon profile page
-- [LewdLeah](https://play.aidungeon.com/profile/LewdLeah)
-### LoLa discussion thread
-- [Localized Languages - discussion](https://discord.com/channels/903327676884979802/1406127682365816852)
-- [AI Dungeon official Discord server invite](https://discord.gg/MXNqpSbuZT) (required to access the first link)
-- Feel free to ping me anytime @LewdLeah if you'd like to chat or share ideas. But please remember this is a personal passion project for me, something I do because I enjoy it, not as a job. Your kindness, patience, and love mean so much to me~ ❤️
+
+### Loca-LoLa (This Modular Fork — Issues & Support)
+> Please direct any bug reports, CSCP/Optimized Context issues, or questions about **Loca-LoLa** here rather than to LewdLeah:
+- **GitHub Repository & Issues:** [viosca/Loca-LoLa](https://github.com/viosca/Loca-LoLa)
+- **Maintainer:** Randy Viosca ([@Random_Variable](https://play.aidungeon.com/profile/Random_Variable))
+- **Related Ecosystem:** [AID-Modules](https://github.com/viosca/aid-modules) · [Entity-Cards](https://github.com/viosca/Entity-Cards) · [Inner-Entity](https://github.com/viosca/Inner-Entity)
+
+### Original Creator & Gratitude (LewdLeah)
+> Huge thanks and full credit to **LewdLeah** for creating **Localized Languages (LoLa)**, its 260+ language packs, and making it open-source for the AI Dungeon community! ❤️
+- **Original LoLa Repository:** [LewdLeah/Localized-Languages](https://github.com/LewdLeah/Localized-Languages)
+- **Original Demo Scenario:** [Localized Languages](https://play.aidungeon.com/scenario/AX2nXYIPzcKd/localized-languages)
+- **LewdLeah's AI Dungeon Profile:** [LewdLeah](https://play.aidungeon.com/profile/LewdLeah)
+- **Original LoLa Discussion Thread:** [Localized Languages - discussion](https://discord.com/channels/903327676884979802/1406127682365816852) ([AI Dungeon Discord invite](https://discord.gg/MXNqpSbuZT))
