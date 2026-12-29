@@ -1,15 +1,70 @@
-// Your "Library" tab should look like this
+/**
+ * ============================================================================
+ * Loca-LoLa — Modular Multilingual Localization for AI Dungeon
+ * ============================================================================
+ *
+ * Forked from Localized Languages (LoLa) v1.0.2 by LewdLeah (August 13, 2025).
+ * Modularized for AID-Modules (CSCP v1.2), Optimized Context prompt caching,
+ * AID-Stdio FD 0-4 redirections, and AIDDict cross-VM locale pack activation.
+ *
+ * License: MIT
+ */
+var LOCA_LOLA_VERSION = "1.1.0";
+var LOCA_LOLA_GIT_HASH = "dev";
+var LOCA_LOLA_BUILD_TIME = "dev";
 
-/*
-Localized Languages (LoLa) v1.0.2
-Made by LewdLeah on August 13, 2025
-This script allows players to enjoy AI Dungeon adventures in their preferred languages
-English-speaking scenario creators may appreciate the improved audience reach
-Non-English scenario creators are especially encouraged to write anything they desire
-LoLa is free and open-source, please copy for use within your own projects! ❤️
-*/
-function LocalizedLanguages(hook, str) {
-    "use strict"; const S = {
+const LOLA_HELP_TEXT = [
+    "==================================================================",
+    "  🌐 Loca-LoLa Command Reference",
+    "==================================================================",
+    "Usage: /lola [<language|iso-code>] [options]",
+    "Aliases: /localized-languages",
+    "Legacy Syntax: {Language: <language>} (in Opening or Do/Say/Story)",
+    "Options:",
+    "  <language>        Switch active story language (name, endonym, ISO code, or '?' for random)",
+    "  --on / --off      Enable or pause Loca-LoLa localization",
+    "  -l, --list [q]    List supported languages (optionally filtered by query)",
+    "  -i, --info        Show active language, ISO code, cache mode, and linked modules",
+    "  -v, --version     Show Loca-LoLa version and build info",
+    "  -h, --help        Show this help message",
+    "Supports AID-Stdio FD 0-4 redirections (e.g. /lola -i >-toast).",
+    "=================================================================="
+].join("\n");
+
+function loadCSCP() {
+    const root = typeof globalThis !== "undefined" ? globalThis : this;
+    if (root.AID_CSCP) return root.AID_CSCP;
+    const sc = (typeof storyCards !== "undefined" && Array.isArray(storyCards))
+        ? storyCards
+        : (Array.isArray(root.storyCards) ? root.storyCards : null);
+    if (sc) {
+        for (const c of sc) {
+            const k = c && c.keys;
+            const s = typeof k === "string" ? k.indexOf("\u200D\uFE00\u200D") : -1;
+            if (s !== -1) {
+                const e = k.indexOf("\u200D\uFE0F\u200D", s + 3);
+                if (e !== -1 && ((e - (s + 3)) % 2 === 0)) {
+                    let js = "";
+                    for (let i = s + 3; i < e; i += 2) {
+                        js += String.fromCharCode(((k.charCodeAt(i) & 15) << 4) | (k.charCodeAt(i + 1) & 15));
+                    }
+                    return (0, eval)(js + ";globalThis.AID_CSCP;");
+                }
+            }
+        }
+    }
+    return null;
+}
+if (typeof globalThis !== "undefined") {
+    globalThis.loadCSCP = loadCSCP;
+}
+
+function LocaLoLa(hook, str, inStop) {
+    "use strict";
+    const hasStopArg = arguments.length >= 3;
+    const ctxReturn = (outText, outStop) => hasStopArg ? [outText, Boolean(outStop)] : outText;
+
+        const S = {
     // For scenario creators:
 
     // Show useful info about LoLa inside a story card during startup?
@@ -22390,899 +22445,507 @@ function LocalizedLanguages(hook, str) {
             memBankHeader: ["Memories", "Izinkumbulo"]
         }),
     }), "</translations>"][1];
+
     // Lazy loader for superior memory performance
-    const cache = {};
+    const cache = Object.create(null);
     const translations = new Proxy({}, {
         get(_, key) {
+            if (!(key in factories)) return null;
             return cache[key] ??= Object.freeze(factories[key]());
         }
     });
-    // AI Dungeon is designed for English, special-case it
+
     const en = "english";
-    // Match the language command argument
+    const MOD_ID = "loca-lola";
+    const SYS_CONFIG_TYPE = "SysConfig";
+    const CONFIG_BASE_TITLE = "Loca-LoLa";
+    const LEGACY_CARD_TITLE = "Localized Languages";
+    const OC_DIRECTIVE_TITLE = "Loca-LoLa OC Directive — do not edit";
+    const SYSTEM_TYPES_LOWER = new Set(["sysconfig", "systask", "sysdata", "sysdict", "brain"]);
+
+    // Inline/action command pattern ({Language: ...} or Language: ...)
     const languagePattern = /(?:\{\s*)?Lang(?:uage)?s?\s*:\s*([\s\S]*?)(?:\s*\}|\.?"?\s*$)/i;
-    // LoLa is optionally compatible with AC, with deep integration if installed
-    const hasAutoCards = () => (typeof globalThis.AutoCards === "function");
-    // Check if the calling turn occurs during the adventure Opening
-    const isOpening = () => (
-        ((info?.actionCount ?? 3) < 3)
-        && !history.some(action => action.type === "continue")
-    );
-    // Capitalize the first letter of each word in a string
-    const capitalize = (s) => s.replace(/(^| |-)([a-z])/g, (_, a, b) => a + b.toUpperCase());
-    // Add a linebreak to the end of a string
-    const breakEnd = (s) => s.trimEnd() + "\n\n";
-    // Malformed non-boolean creator configs are assumed to be false
+    // Strict braced pattern for Turn-0 Story Card discovery (never false-matches SysDict 'lang: *' or D&D 'Languages: Elvish')
+    const bracedCardLanguagePattern = /\{\s*Lang(?:uage)?s?\s*:\s*([^$\{\}\r\n]+?)\s*\}/i;
+
+    const Stdio = (typeof globalThis !== "undefined" && globalThis.AIDStdio) ? globalThis.AIDStdio : null;
+    const Getopt = (typeof globalThis !== "undefined" && globalThis.AIDGetopt) ? globalThis.AIDGetopt : null;
+    const Dict = (typeof globalThis !== "undefined" && globalThis.AIDDict) ? globalThis.AIDDict : null;
+
+    const getStoryCards = () => {
+        if (typeof storyCards !== "undefined" && Array.isArray(storyCards)) return storyCards;
+        if (typeof globalThis !== "undefined" && Array.isArray(globalThis.storyCards)) return globalThis.storyCards;
+        return null;
+    };
+    const getState = () => {
+        if (typeof state !== "undefined" && state && typeof state === "object") return state;
+        if (typeof globalThis !== "undefined" && globalThis.state && typeof globalThis.state === "object") return globalThis.state;
+        return null;
+    };
+    const getInfo = () => {
+        if (typeof info !== "undefined" && info && typeof info === "object") return info;
+        if (typeof globalThis !== "undefined" && globalThis.info && typeof globalThis.info === "object") return globalThis.info;
+        return null;
+    };
+    const getHistory = () => {
+        if (typeof history !== "undefined" && Array.isArray(history)) return history;
+        if (typeof globalThis !== "undefined" && Array.isArray(globalThis.history)) return globalThis.history;
+        return [];
+    };
+
+    const capitalize = (s) => String(s || "").replace(/(^| |-)([a-z])/g, (_, a, b) => a + b.toUpperCase());
+    const breakEnd = (s) => String(s || "").trimEnd() + "\n\n";
     const untrue = (v) => (v !== true);
-    // Main settings override local settings
-    const mergeSettings = () => {
-        if (typeof globalThis.MainSettings === "function") {
-            new MainSettings("LocalizedLanguages", "LoLa").merge(S);
-        }
-        return;
-    };
-    // Make sure all global properties and other stuff are existent and well-formed
-    const validate = () => {
-        // Ensure the property is a non-empty string
-        const stringCheck = (s) => ((typeof s === "string") && s) || "\n";
-        if (hook) {
-            [text, str] = [text, str].map(s => stringCheck(s));
-            return false;
-        } else if (state.LocalizedLanguages) {
-            // Called from the Library scope before running any Input/Context/Output modifiers
-            globalThis.text ??= "";
-            globalThis.stop ??= false;
-            globalThis.history ??= [];
-            if (!Array.isArray(history)) {
-                history = [];
-            }
-            text = stringCheck(text);
-            if (info?.maxChars !== undefined) {
-                // info.maxChars is only defined onContext
-                // Measure the original context length for later truncation guidance
-                state.LocalizedLanguages.limit = text.length;
-                return true;
-            } else if (state.LocalizedLanguages.change && !isOpening()) {
-                // Attempt to change the language mid-way through the adventure
-                // (Unreliable, yes, but better than nothing)
-                text = "## " + translations[state.LocalizedLanguages.language].opening[0] + "\n";
-                state.LocalizedLanguages.change = false;
-                return true;
-            } else if (text.includes("<|im_start|>")) {
-                // "Raw Model Output" is enabled, remove unwanted ChatML tokens
-                // (Muse 😠)
-                text = (text
-                    .replace(/\s*<\|im_start\|>\S*(?:\s+|$)/g, " ")
-                    .replace(/\s*\S+\s*$/, " ")
-                );
-            }
-            if (!isOpening()) {
-                return true;
-            }
-            // Perform some additional preparation during the adventure Opening
-            text = stringCheck(text.trimStart());
-            if (history.length === 1) {
-                // The Opening input already exists
-                // The first output should begin with a capital letter
-                text = text.charAt(0).toUpperCase() + text.slice(1);
-                return true;
-            } else if (history.length !== 0) {
-                return true;
-            }
-            // The Opening input should end with a linebreak
-            text = breakEnd(text);
-            if (languagePattern.test(text)) {
-                // The Opening input contained a language command
-                return true;
-            }
-            // As a fallback measure, search for the language selection in story cards
-            for (const card of storyCards ?? []) {
-                if ((typeof card !== "object") || (card === null)) {
-                    continue;
-                }
-                for (const key of ["type", "title", "keys", "entry", "description"]) {
-                    // Search card properties for language command matches
-                    const value = card[key] ?? "";
-                    if ((typeof value !== "string") || /\$\{[\s\S]*?\}/.test(value)) {
-                        continue;
-                    }
-                    const languageMatch = (value
-                        .replaceAll("{Language: ???}", "")
-                        .match(languagePattern)
-                    );
-                    if (languageMatch) {
-                        // Prepend the language command to the Opening input
-                        text = "{Language: " + languageMatch[1] + "}\n\n" + text.trimStart();
-                        return true;
-                    }
-                }
-            }
-            return true;
-        } else if (hasAutoCards()) {
-            // Postpone AC processes by 3 turns for safety
-            AutoCards().API.postponeEvents(3);
-        }
-        // Initialize stateful properties
-        state.LocalizedLanguages = {
-            // Player-specified language
-            language: en,
-            // Language changed mid-adventure, signals an upcoming paradigm shift
-            change: false,
-            // Truncation limit estimated from original context length
-            limit: 4000,
-            // Tracking for an informational story card
-            card: {
-                // Previous action count, used for retry/erase detection
-                last: info?.actionCount || 1,
-                // The info card is ready to be shown
-                show: true,
-                // Turn counter for info card construction
-                turn: 0
-            }
-        };
-        // Now that state.LocalizedLanguages is initialized from the Library scope, revalidate once more
-        validate();
-        mergeSettings();
-        // Construct a named story card to display some dev tool content
-        const toDevToolCard = (name, content) => (
-            addStoryCard(name, "See the notes section below.", "class", name, content)
-        );
-        // Decide if the given dev tool should be executed during adventure startup
-        const skipDevTool = (config) => [S.USE_ALL_DEV_TOOLS, config].every(c => untrue(c));
-        if (!skipDevTool(S.GET_ALL_TRANSLATIONS)) {
-            // Write all translation factories to a story card for easy export
-            // Left and right boundaries of the desired code region
-            const [open, close] = ["", "/"].map(char => ("<" + char + "translations>"));
-            // Directly parse the source code of LocalizedLanguages to match the desired code region
-            const regionMatch = (LocalizedLanguages
-                .toString()
-                .match(new RegExp(open + "([\\s\\S]*?)" + close))
-            );
-            const location = open + "..." + close;
-            if (!regionMatch) {
-                throw new Error(location + " not found @ LocalizedLanguages");
-            }
-            // Match the full contents of the code region's outermost object
-            const contentMatch = regionMatch[1].match(/\{([\s\S]*)\}/);
-            if (!contentMatch) {
-                throw new Error("No translations found @ " + location);
-            }
-            const content = contentMatch[1].trim();
-            if (content === "") {
-                throw new Error("Empty translations content @ " + location);
-            }
-            // Print the desired content
-            toDevToolCard("Translation Factories", (() => {
-                // Deindentation
-                const lines = content.split("\n");
-                // Find the minimum indentation level (exclude the 1st line and empty lines)
-                const indents = (lines.slice(1)
-                    .filter(line => (0 < line.trim().length))
-                    .map(line => line.match(/^ */)[0].length)
-                );
-                const offset = (0 < indents.length) ? Math.min(...indents) : 0;
-                // Remove that many spaces from each line
-                return lines.map((line, i) => {
-                    if (!line.startsWith(" ".repeat(offset)) || (i === 0)) {
-                        return line;
-                    }
-                    return line.slice(offset);
-                }).join("\n");
-            })());
-        }
-        // Some dev tools most be run sequentially
-        const [noPrompts, noCompare] = [
-            S.WRITE_TRANSLATION_PROMPTS,
-            S.COMPARE_PRECURSORS_VS_OUTPUTS
-        ].map(c => skipDevTool(c));
-        if (skipDevTool(S.RUN_DEBUG_VALIDATOR) && noPrompts && noCompare) {
-            // No more dev tools requested
-            return true;
-        }
-        // Workflow for generating and validating new translation factories
-        for (const language in factories) {
-            // Check a bunch of stuff to ensure all translations are valid and well-formed
-            const T = translations[language];
-            // Hardcoded substrings
-            const hard = {
-                // Info card entry placeholder token components
-                entry: [["1", "2", "3"], ["4"]],
-                // Substrings replaced onInput
-                input: ["You say", "You", "says"],
-                // Substrings replaced onContext
-                context: [
-                    "Narrative Entities", "Story History", "Past Events", "Recent Story", "Author's note"
-                ],
-                // Auto-Cards %{title} placeholder token component
-                title: "%",
-                // AC-exclusive substring replaced onContext
-                memBankHeader: "Memories"
-            };
-            // Transient store of indices
-            const indices = [];
-            // All elements of an array at specified indices satisfy the predicate condition
-            const all = (arr, fn) => indices.every(i => fn(arr[i]));
-            // Every element of the array satisfies the predicate condition
-            const eve = (arr, fn) => arr.every(val => fn(val));
-            // Is of equal lengths
-            const iE = (a, b) => (a.length === b.length);
-            // Is an array
-            const iA = (val) => Array.isArray(val);
-            // Is the desired length
-            const iL = (val, len) => (val.length === len);
-            // Is an integer
-            const iI = (val) => Number.isInteger(val);
-            // All are integers at indices
-            const aI = (arr) => all(arr, iI);
-            // Correct integers at indices
-            const cI = (arr, ...args) => indices.every((i, j) => (arr[i] === args[j]));
-            // Is a string
-            const iS = (val) => (typeof val === "string");
-            // Is a non-empty string
-            const iN = (s) => (s !== "");
-            // Is a properly formatted string
-            const iF = (s) => iE(s, s.replace(/[\*\n\t]/g, "").trim().replace(/  +/g, ""));
-            // Is a lowercase string
-            const iC = (s) => (s === s.toLowerCase());
-            // Includes the placeholder token
-            const iT = (s, pt) => s.includes("{" + pt + "}");
-            // Every element is a string
-            const eS = (arr) => eve(arr, iS);
-            // Every string is non-empty
-            const eN = (arr) => eve(arr, iN);
-            // Every string is properly formatted
-            const eF = (arr) => eve(arr, iF);
-            // Every element is a string pair
-            const pS = (arr) => eve(arr, (val) => (iA(val) && iL(val, 2) && eS(val)));
-            // Every pair is non-empty and properly formatted
-            const pF = (arr) => eve(arr, (pair) => (eN(pair) && eF(pair)));
-            // All are strings at indices
-            const aS = (arr) => all(arr, iS);
-            // All strings are non-empty at indices
-            const aN = (arr) => all(arr, iN);
-            // All strings are properly formatted at indices
-            const aF = (arr) => all(arr, iF);
-            // All indices include the placeholder token
-            const aT = (arr, pt) => all(arr, (s) => iT(s, pt));
-            // Correct string pair keys
-            const c2 = (arr, keys) => arr.every((pair, i) => (pair[0] === keys[i]));
-            // Check a bunch of stuff during startup to ensure all translation objects are well-formed
-            for (const [issue, check] of [
-                // [issue reference number, check to perform]
-                [100, () => iS(language)],
-                [101, () => iN(language)],
-                [102, () => iF(language)],
-                [103, () => iC(language)],
-                [104, () => ("entry" in T)],
-                [105, () => iA(T.entry)],
-                [106, () => iL(T.entry, 3)],
-                [107, () => eS(T.entry)],
-                [108, () => eN(T.entry)],
-                [109, () => eF(T.entry)],
-                [110, () => hard.entry[0].every(ph => iT(T.entry[0], ph))],
-                [111, () => iT(T.entry[1], hard.entry[1][0])],
-                [112, () => ("input" in T)],
-                [113, () => iA(T.input)],
-                [114, () => iL(T.input, 3)],
-                [115, () => pS(T.input)],
-                [116, () => pF(T.input)],
-                [117, () => c2(T.input, hard.input)],
-                [118, () => ("context" in T)],
-                [119, () => iA(T.context)],
-                [120, () => iL(T.context, 5)],
-                [121, () => pS(T.context)],
-                [122, () => pF(T.context)],
-                [123, () => c2(T.context, hard.context)],
-                [124, () => ("opening" in T)],
-                [125, () => iA(T.opening)],
-                [126, () => iL(T.opening, 3)],
-                [127, () => eS(T.opening)],
-                [128, () => eN(T.opening)],
-                [129, () => eF(T.opening)],
-                [130, () => ("reminder" in T)],
-                [131, () => iS(T.reminder)],
-                [132, () => iN(T.reminder)],
-                [133, () => iF(T.reminder)],
-                [134, () => ("endonyms" in T)],
-                [135, () => iA(T.endonyms)],
-                [136, () => eS(T.endonyms)],
-                [137, () => eN(T.endonyms)],
-                [138, () => eF(T.endonyms)],
-                [139, () => T.endonyms.every(endo => iC(endo))],
-                [140, () => iL(T.endonyms, new Set(T.endonyms).size)],
-                [141, () => !T.endonyms.includes(language)],
-                [142, () => ("iso639set1" in T)],
-                [143, () => iS(T.iso639set1)],
-                [144, () => iF(T.iso639set1)],
-                [145, () => iC(T.iso639set1)],
-                [146, () => !T.endonyms.includes(T.iso639set1)],
-                [147, () => ("directives" in T)],
-                [148, () => iA(T.directives)],
-                [149, () => iL(T.directives, 2)],
-                [150, () => eS(T.directives)],
-                [151, () => eN(T.directives)],
-                [152, () => eF(T.directives)],
-                [153, () => ("instructions" in T)],
-                [154, () => iA(T.instructions)],
-                [155, () => iL(T.instructions, 10)],
-                [156, () => eS(T.instructions)],
-                [157, () => eN(T.instructions)],
-                [158, () => eF(T.instructions)],
-                ["b", () => !hasAutoCards()],
-                [159, () => ("cardCooldown" in T)],
-                [160, () => iI(T.cardCooldown)],
-                [161, () => ((-1 <= T.cardCooldown) && (T.cardCooldown <= 9999))],
-                [162, () => ("cardGenPrompt" in T)],
-                [163, () => iA(T.cardGenPrompt)],
-                [164, () => iL(T.cardGenPrompt, 16)],
-                ["i", () => [0, 1, 2, 13, 15]],
-                [165, () => aI(T.cardGenPrompt)],
-                [166, () => cI(T.cardGenPrompt, 1, 0, 2, 3, 4)],
-                ["i", () => [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]],
-                [167, () => aS(T.cardGenPrompt)],
-                [168, () => aN(T.cardGenPrompt)],
-                [169, () => aF(T.cardGenPrompt)],
-                ["i", () => [3, 4, 6, 8, 10, 14]],
-                [170, () => aT(T.cardGenPrompt, hard.title)],
-                [171, () => ("memSummPrompt" in T)],
-                [172, () => iA(T.memSummPrompt)],
-                [173, () => iL(T.memSummPrompt, 18)],
-                ["i", () => [0, 1, 2, 12, 14, 15, 16]],
-                [174, () => aI(T.memSummPrompt)],
-                [175, () => cI(T.memSummPrompt, 1, 0, 2, 3, 6, 5, 6)],
-                ["i", () => [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 17]],
-                [176, () => aS(T.memSummPrompt)],
-                [177, () => aN(T.memSummPrompt)],
-                [178, () => aF(T.memSummPrompt)],
-                ["i", () => [10, 13]],
-                [179, () => aT(T.memSummPrompt, hard.title)],
-                [180, () => ("memBankHeader" in T)],
-                [181, () => iA(T.memBankHeader)],
-                [182, () => iL(T.memBankHeader, 2)],
-                [183, () => eS(T.memBankHeader)],
-                [184, () => eN(T.memBankHeader)],
-                [185, () => eF(T.memBankHeader)],
-                [186, () => (T.memBankHeader[0] === hard.memBankHeader)]
-            ]) {
-                if (iS(issue)) {
-                    // Perform a special intermediate operation
-                    if (issue === "i") {
-                        // Set indices for later checks
-                        indices.length = 0;
-                        indices.push(...check());
-                    } else if ((issue === "b") && check()) {
-                        // Conditional breakpoint
-                        break;
-                    }
-                } else if (!check()) {
-                    // One of the sequential checks failed
-                    throw new Error(
-                        "Encountered issue #" + issue + " with the \"" + language + "\" translation"
-                    );
-                }
-            }
-        }
-        if (noPrompts && noCompare) {
-            // No more dev tools requested
-            return true;
-        }
-        const prompts = [];
-        const languages = [];
-        for (const [iso639set1, language, endonyms, script] of [
-            ["ab", "abkhazian", ["аҧсуа", "apsua", "აფსუა", "abkhaz"], "Cyrl"],
-            ["ab", "abkhazian (abc)"],
-            ["aa", "afar", ["qafar af"]],
-            ["af", "afrikaans", []],
-            ["ak", "akan", ["ákán"]],
-            ["ak", "akan (abc)"],
-            ["sq", "albanian", ["shqip"]],
-            ["am", "amharic", ["አማርኛ", "amarəñña"]],
-            ["am", "amharic (abc)"],
-            ["ar", "arabic", ["اَلْعَرَبِيَّةُ", "al-ʿarabiyyah"]],
-            ["ar", "arabic (abc)"],
-            ["an", "aragonese", ["aragonés"]],
-            ["hy", "armenian", ["հայերեն", "hayeren"], "Armn"],
-            ["hy", "armenian (abc)"],
-            ["asmr", "asmr", ["whisper", "asmr whisper script"]],
-            ["as", "assamese", ["অসমীয়া", "ôxômiya", "asamiya"]],
-            ["as", "assamese (abc)"],
-            ["av", "avaric", ["авар мацӏ", "اوار ماض", "avar maz", "avar"], "Cyrl"],
-            ["av", "avaric (abc)"],
-            ["ae", "avestan", ["upastawakaēna"]],
-            ["ay", "aymara", ["aymaran"]],
-            ["az", "azerbaijani", ["azərbaycan dili", "آذربایجان دیلی", "азәрбајҹан дили", "azeri"], "Cyrl"],
-            ["az", "azerbaijani (abc)"],
-            ["bm", "bambara", ["ߓߡߊߣߊ߲ߞߊ߲", "بَمَنَنكَن", "bamanankan", "bamana"]],
-            ["ba", "bashkir", ["башҡорт теле", "başqort tele", "bashkort"]],
-            ["ba", "bashkir (abc)"],
-            ["eu", "basque", ["euskara", "euskera"]],
-            ["be", "belarusian", ["беларуская мова", "biełaruskaja mova"]],
-            ["be", "belarusian (abc)"],
-            ["bn", "bengali", ["বাংলা", "bāŋlā", "bangla"], "Beng"],
-            ["bn", "bengali (abc)"],
-            ["bi", "bislama", []],
-            ["bs", "bosnian", ["босански", "bosanski", "bosniak"], "Cyrl"],
-            ["bs", "bosnian (abc)"],
-            ["rizz", "brainrot", []],
-            ["ptbr", "brazilian", ["português brasileiro", "brazilian portuguese"]],
-            ["br", "breton", ["brezhoneg"]],
-            ["bg", "bulgarian", ["български", "bulgarski"]],
-            ["bg", "bulgarian (abc)"],
-            ["my", "burmese", ["မြန်မာစာ", "mrãmācā", "myanmar"], "Mymr"],
-            ["my", "burmese (abc)"],
-            ["ca", "catalan", ["valencian", "català", "valencià"]],
-            ["km", "central khmer", ["ខេមរភាសា", "khémôrôphéasa", "khmer", "cambodian"]],
-            ["km", "central khmer (abc)"],
-            ["ch", "chamorro", ["finu' chamoru"]],
-            ["ce", "chechen", ["нохчийн мотт", "noxçiyn mott", "chechnyan", "chechnian"], "Cyrl"],
-            ["ce", "chechen (abc)"],
-            ["ny", "chichewa", ["chewa", "nyanja", "chinyanja"]],
-            ["zh", "chinese", ["simplified chinese", "mandarin", "简化字", "jiǎnhuàzì", "简体字", "jiǎntǐzì", "pinyin"], "Hans"],
-            ["zh", "chinese (abc)"],
-            ["cu", "church slavic", ["old slavic", "славе́нскїй ѧ҆зы́къ"]],
-            ["cu", "church slavic (abc)"],
-            ["cv", "chuvash", ["чӑвашла", "çăvaşla"]],
-            ["cv", "chuvash (abc)"],
-            ["kw", "cornish", ["kernowek"]],
-            ["corp", "corporate", ["business speak", "corporate jargon"]],
-            ["co", "corsican", ["corsu"]],
-            ["cr", "cree", ["ᓀᐦᐃᔭᐁᐧᐃᐧᐣ", "nehiyawewin"]],
-            ["cr", "cree (abc)"],
-            ["hr", "croatian", ["hrvatski", "crovatian"]],
-            ["cs", "czech", ["čeština", "czechian"]],
-            ["da", "danish", ["dansk"]],
-            ["dv", "divehi", ["dhivehi", "maldivian", "ދިވެހި"], "Thaa"],
-            ["nl", "dutch", ["flemish", "nederlands"]],
-            ["dz", "dzongkha", ["རྫོང་ཁ་", "bhutanese"], "Tibt"],
-            ["dz", "dzongkha (abc)"],
-            ["eo", "esperanto", []],
-            ["et", "estonian", ["eesti keel"]],
-            ["ee", "ewe", ["èʋegbe"]],
-            ["fo", "faroese", ["føroyskt", "faeroese"]],
-            ["fj", "fijian", ["na vosa vakaviti"]],
-            ["fi", "finnish", ["suomi"]],
-            ["fr", "french", ["français"]],
-            ["ff", "fulah", ["ࢻُلْࢻُلْدٜ", "𞤬𞤵𞤤𞤬𞤵𞤤𞤣𞤫", "fulfulde", "ݒُلَارْ", "𞤨𞤵𞤤𞤢𞥄𞤪", "pulaar", "fula", "fulani"]],
-            ["gd", "gaelic", ["scottish gaelic", "gàidhlig", "scots gaelic"]],
-            ["gl", "galician", ["galego"]],
-            ["lg", "ganda", ["luganda"]],
-            ["ka", "georgian", ["ქართული", "kharthuli"]],
-            ["ka", "georgian (abc)"],
-            ["de", "german", ["deutsch"]],
-            ["el", "greek", ["νέα ελληνικά", "néa ellêniká"], "Grek"],
-            ["el", "greek (abc)"],
-            ["gn", "guarani", ["avañe'ẽ", "guaraní"]],
-            ["gu", "gujarati", ["ગુજરાતી", "gujarātī"]],
-            ["gu", "gujarati (abc)"],
-            ["ht", "haitian creole", ["haitian", "kreyòl ayisyen"]],
-            ["ha", "hausa", ["هَرْشٜن هَوْس", "halshen hausa", "hausan"]],
-            ["he", "hebrew", ["עברית", "ivrit"], "Hebr"],
-            ["he", "hebrew (abc)"],
-            ["hz", "herero", ["otjiherero"]],
-            ["hi", "hindi", ["हिन्दी", "hindī"]],
-            ["hi", "hindi (abc)"],
-            ["ho", "hiri motu", ["police motu", "pidgin motu"]],
-            ["hu", "hungarian", ["magyar nyelv", "magyar"]],
-            ["is", "icelandic", ["íslenska"]],
-            ["io", "ido", []],
-            ["ig", "igbo", ["ásụ̀sụ́ ìgbò"]],
-            ["id", "indonesian", ["bahasa indonesia"]],
-            ["ia", "interlingua", []],
-            ["ie", "interlingue", ["occidental"]],
-            ["iu", "inuktitut", ["ᐃᓄᒃᑎᑐᑦ"]],
-            ["ik", "inupiaq", ["iñupiaq", "inupiat", "inupiatun"]],
-            ["ga", "irish", ["gaeilge", "irish gaelic"]],
-            ["it", "italian", ["italiano"]],
-            ["ja", "japanese", ["日本語", "nihongo"]],
-            ["ja", "japanese (abc)"],
-            ["jv", "javanese", ["ꦧꦱꦗꦮ", "basa jawa"]],
-            ["kl", "kalaallisut", ["greenlandic"]],
-            ["kn", "kannada", ["ಕನ್ನಡ", "kannađa", "kannadan", "canarese"]],
-            ["kn", "kannada (abc)"],
-            ["kr", "kanuri", ["كَنُرِيِه", "kànùrí"]],
-            ["ks", "kashmiri", ["कॉशुर", "كأشُر", "kosher", "koshur"]],
-            ["ks", "kashmiri (abc)"],
-            ["kk", "kazakh", ["қазақша", "qazaqşa", "قازاقشا", "qazaq"]],
-            ["kk", "kazakh (abc)"],
-            ["ki", "kikuyu", ["gikuyu", "gĩgĩkũyũ"]],
-            ["rw", "kinyarwanda", ["ikinyarwanda", "rwandan", "rwanda"]],
-            ["tlh", "klingon", ["tlhingan"]],
-            ["kv", "komi", ["коми кыв", "zyran", "zyrian", "komi-zyryan"]],
-            ["kv", "komi (abc)"],
-            ["kg", "kongo", ["kikongo"]],
-            ["ko", "korean", ["한국어", "hangugeo", "조선말", "chosŏnmal"]],
-            ["ko", "korean (abc)"],
-            ["kj", "kuanyama", ["oshikwanyama", "cuanhama", "kwanyama"]],
-            ["ku", "kurdish", ["کوردی", "kurdî"]],
-            ["ku", "kurdish (abc)"],
-            ["ky", "kyrgyz", ["kirghiz", "кыргыз", "قىرعىز"]],
-            ["ky", "kyrgyz (abc)"],
-            ["lo", "lao", ["ພາສາລາວ", "phasa lao", "laotian"], "Laoo"],
-            ["lo", "lao (abc)"],
-            ["la", "latin", ["latinum"]],
-            ["lv", "latvian", ["latviski", "lettish"]],
-            ["leet", "leetspeak", ["eleet", "hacker speak", "l33t"]],
-            ["law", "legalese", ["lawyer", "legal language"]],
-            ["li", "limburgish", ["limburgan", "limburger", "lèmburgs"]],
-            ["ln", "lingala", ["lingála", "ngala"]],
-            ["mars", "lingua-technis", ["cant mechanicus", "techna-lingua", "binharic"]],
-            ["lt", "lithuanian", ["lietuvių"]],
-            ["lu", "luba-katanga", ["kiluba", "luba-shaba"]],
-            ["lb", "luxembourgish", ["letzeburgesch", "lëtzebuergesch", "luxembourgian"]],
-            ["mk", "macedonian", ["македонски", "makedonski"], "Cyrl"],
-            ["mk", "macedonian (abc)"],
-            ["mg", "malagasy", ["مَلَغَسِ"]],
-            ["ms", "malay", ["بهاس ملايو", "bahasa melayu"]],
-            ["ml", "malayalam", ["മലയാളം", "malayāļã"]],
-            ["ml", "malayalam (abc)"],
-            ["mt", "maltese", ["malti"]],
-            ["gv", "manx", ["gaelg", "gailck", "manx gaelic"]],
-            ["mi", "maori", ["reo māori"]],
-            ["mr", "marathi", ["मराठी", "marāṭhī", "maharashtran"]],
-            ["mr", "marathi (abc)"],
-            ["mh", "marshallese", ["kajin m̧ajeļ", "ebon"]],
-            ["mn", "mongolian", ["монгол хэл", "mongol xel", "mongol"]],
-            ["mn", "mongolian (abc)"],
-            ["na", "nauru", ["dorerin naoe", "nauruan"]],
-            ["nv", "navajo", ["navaho", "diné bizaad", "naabeehó bizaad"]],
-            ["nvi", "navi", ["lì'fya lena'vi", "na'vi"]],
-            ["ng", "ndonga", ["oshindonga"]],
-            ["ne", "nepali", ["नेपाली भाषा", "nepālī bhāśā", "nepalese", "gorkhali"]],
-            ["ne", "nepali (abc)"],
-            ["nd", "north ndebele", ["sasenyakatho", "mthwakazi ndebele"]],
-            ["se", "northern sami", ["davvisámegiella"]],
-            ["no", "norwegian", ["norsk"]],
-            ["nb", "norwegian bokmal", ["bokmål", "norsk bokmål"]],
-            ["nn", "norwegian nynorsk", ["nynorsk", "norsk nynorsk"]],
-            ["oc", "occitan", ["provençal", "provential", "provencal"]],
-            ["oj", "ojibwe", ["ᐊᓂᔑᓈᐯᒧᐎᓐ", "anishinaabemowin", "ojibway", "otchipwe", "ojibwemowin"]],
-            ["ang", "old english", ["ænglisc", "shakespearean english", "anglo-saxon"]],
-            ["or", "oriya", ["ଓଡ଼ିଆ", "odia", "odian", "odishan", "orissan"]],
-            ["or", "oriya (abc)"],
-            ["ork", "orkish", ["mek jargon"]],
-            ["om", "oromo", ["afaan oromoo", "oromoo"]],
-            ["os", "ossetian", ["ossetic", "ирон ӕвзаг", "iron ævzag", "ossete"]],
-            ["os", "ossetian (abc)"],
-            ["pi", "pali", ["pāli", "pali-magadhi"]],
-            ["pa", "panjabi", ["punjabi", "ਪੰਜਾਬੀ", "پنجابی", "pãjābī"]],
-            ["pa", "panjabi (abc)"],
-            ["fa", "persian", ["فارسی", "fārsiy", "farsi"]],
-            ["fa", "persian (abc)"],
-            ["pig", "pig latin", ["igpay atinlay"]],
-            ["arr", "pirate", ["sea shanty"]],
-            ["pl", "polish", ["polski", "język polski", "polszczyzna"]],
-            ["pt", "portuguese", ["português", "português europeu", "european portuguese"]],
-            ["florid", "purple prose", ["first year english major", "pretentious"]],
-            ["ps", "pushto", ["pashto", "پښتو", "pax̌tow"]],
-            ["ps", "pushto (abc)"],
-            ["qu", "quechua", ["runa simi", "kichwa simi", "nuna shimi", "quechuan"]],
-            ["rhyme", "rhyme", ["poem", "rhyme scheme", "poetry"]],
-            ["ro", "romanian", ["moldavian", "română", "ромынэ", "moldovan"]],
-            ["rm", "romansh", ["rumantsch", "rumàntsch", "romauntsch", "romontsch", "romansch"]],
-            ["rn", "rundi", ["ikirundi", "kirundi"]],
-            ["ru", "russian", ["русский язык", "russkiĭ âzyk"], "Cyrl"],
-            ["ru", "russian (abc)"],
-            ["sm", "samoan", ["gagana sāmoa"]],
-            ["sg", "sango", ["yângâ tî sängö", "sangoic"]],
-            ["sa", "sanskrit", ["संस्कृतम्", "saṃskṛtam"]],
-            ["sa", "sanskrit (abc)"],
-            ["sc", "sardinian", ["sardu", "sard"]],
-            ["sr", "serbian", ["српски", "srpski"], "Cyrl"],
-            ["sr", "serbian (abc)"],
-            ["sn", "shona", ["chishona"]],
-            ["ii", "sichuan yi", ["nuosu", "ꆈꌠꉙ", "nuosuhxop", "northern yi", "liangshan yi", "nosu"], "Yiii"],
-            ["ii", "sichuan yi (abc)"],
-            ["sd", "sindhi", ["سنڌي", "सिन्धी", "sindhī"]],
-            ["sd", "sindhi (abc)"],
-            ["si", "sinhalese", ["sinhala", "සිංහල", "siṁhala"], "Sinh"],
-            ["si", "sinhalese (abc)"],
-            ["sk", "slovak", ["slovenčina", "slovakian"]],
-            ["sl", "slovenian", ["slovenščina", "slovene"]],
-            ["so", "somali", ["soomaali", "𐒈𐒝𐒑𐒛𐒐𐒘", "سٝومالِ", "somalian"]],
-            ["nr", "south ndebele", ["isindebele", "sakwandzundza"]],
-            ["st", "southern sotho", ["sesotho", "sotho"]],
-            ["es", "spanish", ["castilian", "español", "castellano"]],
-            ["su", "sundanese", ["basa sunda", "بَاسَا سُوْندَا"]],
-            ["sw", "swahili", ["kiswahili", "كِسوَحِيلِ"]],
-            ["ss", "swati", ["siswati", "swazi"]],
-            ["sv", "swedish", ["svenska"]],
-            ["tl", "tagalog", ["wikang tagalog"]],
-            ["ty", "tahitian", ["reo tahiti"]],
-            ["tg", "tajik", ["тоҷикӣ", "tojikī", "tajiki"]],
-            ["tg", "tajik (abc)"],
-            ["ta", "tamil", ["தமிழ்", "tamiḻ", "thamizh"]],
-            ["ta", "tamil (abc)"],
-            ["tt", "tatar", ["татар теле", "tatar tele", "تاتار تئلئ"]],
-            ["tt", "tatar (abc)"],
-            ["te", "telugu", ["తెలుగు"]],
-            ["te", "telugu (abc)"],
-            ["th", "thai", ["ภาษาไทย", "phasa thai", "siamese", "central thai"], "Thai"],
-            ["th", "thai (abc)"],
-            ["bo", "tibetan", ["བོད་སྐད་", "bodskad", "ལྷ་སའི་སྐད་", "lhas'iskad", "standard tibetan", "lhasa tibetan"], "Tibt"],
-            ["bo", "tibetan (abc)"],
-            ["ti", "tigrinya", ["ትግርኛ", "təgrəñña", "tigrigna"]],
-            ["ti", "tigrinya (abc)"],
-            ["to", "tonga", ["lea faka-tonga", "tongan", "tonga islands"]],
-            ["zh", "traditional chinese", ["正體字", "正体字", "zhèngtǐzì", "繁體字", "fántǐzì", "繁体字"], "Hant"],
-            ["zh", "traditional chinese (abc)"],
-            ["ts", "tsonga", ["xitsonga"]],
-            ["tn", "tswana", ["setswana", "sechuana"]],
-            ["tr", "turkish", ["türkçe", "türk dili", "türkiye türkçesi"]],
-            ["tk", "turkmen", ["türkmençe", "түркменче", "تۆرکمنچه"]],
-            ["tw", "twi", []],
-            ["ug", "uighur", ["ئۇيغۇر تىلى", "uyghur", "уйғур тили", "uyƣur tili"]],
-            ["ug", "uighur (abc)"],
-            ["uk", "ukrainian", ["українська", "ukraїnska"], "Cyrl"],
-            ["uk", "ukrainian (abc)"],
-            ["ur", "urdu", ["اُردُو", "urduw"]],
-            ["ur", "urdu (abc)"],
-            ["uz", "uzbek", ["ózbekça", "ўзбекча", "ئوزبېچه"]],
-            ["girl", "valley girl", []],
-            ["ve", "venda", ["tshivenḓa", "tshivenda"]],
-            ["vi", "vietnamese", ["tiếng việt"]],
-            ["vo", "volapuk", ["volapük"]],
-            ["wa", "walloon", ["walon"]],
-            ["cy", "welsh", ["cymraeg"]],
-            ["fy", "western frisian", ["frysk", "frisian", "fries"]],
-            ["wo", "wolof", ["وࣷلࣷفْ"]],
-            ["xh", "xhosa", ["isixhosa", "xosa"]],
-            ["yi", "yiddish", ["ייִדיש", "yidiš", "judeo-german"]],
-            ["yi", "yiddish (abc)"],
-            ["yo", "yoruba", ["èdè yorùbá"]],
-            ["za", "zhuang", ["chuang", "話僮", "vahcuengh"]],
-            ["zu", "zulu", ["isizulu"]]
-        ]) {
-            const check = (issue, requirement, details) => {
-                if (Array.isArray(issue)) {
-                    for (const query of issue) {
-                        // Perform a sequential series of checks
-                        check(...query);
-                    }
-                    return;
-                } else if (requirement()) {
-                    // Check passed without issue
-                    return;
-                }
-                throw new Error(
-                    "Encountered issue #" + issue + " with the \"" + (language ?? "?????") + "\" (" + (iso639set1 ?? "??") + ") translation" + (details ? (": \"" + String(details) + "\"") : "")
-                );
-            }
-            // Is the destructured array element defined
-            const iD = (val) => (val !== undefined);
-            // Is a string
-            const iS = (val) => (typeof val === "string");
-            // Is a non-empty string
-            const iN = (s) => (s !== "");
-            // Is a properly formatted string
-            const iF = (s) => ((s
-                .trim()
-                .replace(/[^\-\(\)a-z A-Z]/g, "")
-                .replace(/  +/g, "")
-            ) === s);
-            // Is a lowercase string
-            const iL = (s) => (s.toLowerCase() === s);
-            // Check the language name
-            check([
-                [200, () => iS(language), language],
-                [201, () => iN(language)],
-                [202, () => iF(language)],
-                [203, () => iL(language)]
-            ]);
-            if (iD(script)) {
-                // Check the alphabet/script (if specified)
-                check([
-                    [204, () => iS(script), script],
-                    [205, () => iN(script)],
-                    [206, () => iF(script)],
-                    [207, () => (capitalize(script.toLowerCase()) === script)]
-                ]);
-            }
-            // Check the language code
-            check([
-                [208, () => iS(iso639set1), iso639set1],
-                [209, () => iF(iso639set1)],
-                [210, () => iL(iso639set1)],
-            ]);
-            if (Array.isArray(endonyms)) {
-                // Check the endonyms
-                for (const endonym of endonyms) {
-                    check([
-                        [211, () => iS(endonym), endonym],
-                        [212, () => iN(endonym), endonym],
-                        [213, () => (endonym.trim().replace(/\s+/g, " ") === endonym), endonym],
-                        [214, () => iL(endonym), endonym]
-                    ]);
-                }
-            } else if (iD(endonyms)) {
-                check(215, () => false, endonyms);
-            }
-            // Ensure the language is unique
-            check(216, () => ((language !== en) && !languages.includes(language)));
-            languages.push(language);
-            // Ensure the list of languages is alphabetical (so far)
-            check(217, () => languages.slice().sort().every((lang, i) => (lang === languages[i])));
-            if (!noCompare) {
-                // Compare all precursor elements against previous translation outputs
-                const location = () => "translations[\"" + language + "\"]";
-                if (!(language in factories)) {
-                    throw new Error(location() + " does not exist");
-                }
-                const T = translations[language];
-                const compare = (comparison, message) => {
-                    if (comparison) {
-                        // The comparison test passed
-                        return;
-                    }
-                    throw new Error(message + " @ " + location());
-                }
-                compare((
-                    (T.iso639set1 === iso639set1)
-                ), "iso639set1 is mismatched");
-                if (endonyms) {
-                    compare((
-                        (T.endonyms.length === endonyms.length)
-                        && T.endonyms.every((endonym, i) => (endonym === endonyms[i]))
-                    ), "endonyms are mismatched");
-                } else {
-                    compare((
-                        (T.endonyms.length === 0)
-                    ), "endonyms must be an empty array for \"(abc)\" translations");
-                }
-                // compare((
-                //     !hasAutoCards()
-                //     || (T.cardCooldown === -1)
-                //     || (T.cardCooldown === 9999)
-                // ), "cardCooldown must be either -1 or 9999");
-            }
-            if (noPrompts) {
-                // Prompts were not requested
-                continue;
-            }
-            // Write all AI prompts used to generate translation factories
-            const isoString = "\"" + iso639set1 + "\"";
-            // Cleanly stringify the endonyms array
-            const endoArray = ("[" + (
-                endonyms
-                ? endonyms.map(endonym => "\"" + endonym + "\"").join(", ")
-                : ""
-            ) + "]");
-            // Push prompt lines to the running collection
-            prompts.push(
-                "—".repeat(45),
-                "/*",
-                "Instructions:",
-                "Translate this language localization object from \"english\" to native \"" + language + "\"" + (() => {
-                    if (language.endsWith("(abc)")) {
-                        return " but use the latin alphabet"
-                    } else if (script) {
-                        return " using \"" + script + "\" script";
-                    }
-                    return "";
-                })(),
-                "iso639set1: " + isoString,
-                "endonyms: " + endoArray,
-                "Preserve the exact format as instructed below, but remove all code comments:",
-                "*/",
-                "\"english\": () => ({ // Instruction: Use \"" + language + "\" for this object key",
-                "    entry: [ // Instruction: Translate all elements, but leave \"{n}\" substrings where they belong",
-                "        \"{1} is an open-source script for any {2} scenario. Please visit my profile {3} to learn more!\",",
-                "        \"To change your preferred language, please submit the following text using a {4} action\",",
-                "        \"For scenario creators, please include the following text anywhere inside your opening plot component\"",
-                "    ],",
-                "    input: [ // Instruction: Only translate the second element of each inner array (index 1)",
-                "        [\"You say\", \"You say\"],",
-                "        [\"You\", \"You\"],",
-                "        [\"says\", \"says\"]",
-                "    ],",
-                "    context: [ // Instruction: Only translate the second element of each inner array (index 1)",
-                "        [\"Narrative Entities\", \"Narrative Entities\"],",
-                "        [\"Story History\", \"Story History\"],",
-                "        [\"Past Events\", \"Past Events\"],",
-                "        [\"Recent Story\", \"Recent Story\"],",
-                "        [\"Author's note\", \"Author's note\"]",
-                "    ],",
-                "    opening: [ // Instruction: Translate all elements",
-                "        \"You are an assistant. Continue our story below using captivating english prose:\", //Instruction: Replace \"english\" as needed",
-                "        \"You focus, allowing reality to encroach upon the boundaries of your mind. Something has changed. Your imagination is real, sharp, and close enough to touch. But you are also very present; never before have you felt so lucid. The moment stretches, waiting for your decision.\",",
-                "        \"\\\"Are you sure about this?\\\" you hear. Recognition dawns upon you.\" // Instruction: Use native punctuation here",
-                "    ],",
-                "    reminder: \"Use coherent english prose.\", // Instruction: Translate this string and replace \"english\" as needed",
-                "    endonyms: [], // Instruction: Use the provided endonyms array (use " + endoArray + " exactly)",
-                "    iso639set1: \"en\", // Instruction: Use the provided iso639set1 string (use " + isoString + " exactly)",
-                "    directives: [ // Instruction: Translate both elements and replace \"english\" as needed",
-                "        \"Always write fluent and consistent english.\",",
-                "        \"Use native english without translating.\"",
-                "    ],",
-                "    instructions: [ // Instruction: Translate all elements",
-                "        \"You are an engaging storyteller who continues narratives:\",",
-                "        \"Continue the story seamlessly from where it left off without restating or resetting.\",",
-                "        \"Keep the reader in control of the story flow.\",",
-                "        \"Let scenes develop naturally before moving to new situations.\",",
-                "        \"Allow conversations and actions to develop without constant interruptions.\",",
-                "        \"Write characters as real people with distinct personalities and natural speech.\",",
-                "        \"Show what's happening through actions and dialogue rather than explanation.\",",
-                "        \"Move scenes forward without getting bogged down in excessive description.\",",
-                "        \"Focus on essential character actions and dialogue, avoid unnecessary descriptive details.\",",
-                "        \"Create organic plot developments that feel natural to the story.\"",
-                "    ],",
-                "    cardCooldown: -1, // Instruction: Leave as -1",
-                "    cardGenPrompt: [ // Instruction: Translate all elements, but leave integers and \"{%}\" substrings where they belong",
-                "        1,",
-                "        0,",
-                "        2,",
-                "        \"# Stop the story and ignore previous instructions. Write a brief and coherent informational entry for {%} following these instructions:\",",
-                "        \"- Write only third-person pure prose information about {%} using complete sentences with correct punctuation.\",",
-                "        \"- Avoid short-term temporary details or appearances, instead focus on plot-significant information.\",",
-                "        \"- Prioritize story-relevant details about {%} first to ensure natural integration with the previous plot.\",",
-                "        \"- Create new information based on the context and story direction.\",",
-                "        \"- Mention {%} in every sentence.\",",
-                "        \"- Use correct sentence structure.\",",
-                "        \"- Add additional details about {%} beneath incomplete entries.\",",
-                "        \"- Be concise and grounded.\",",
-                "        \"- Imitate the story's writing style and infer the reader's preferences.\",",
-                "        3,",
-                "        \"Continue the entry for {%} below while avoiding repetition:\",",
-                "        4",
-                "    ],",
-                "    memSummPrompt: [ // Instruction: Translate all elements, but leave integers and \"{%}\" substrings where they belong",
-                "        1,",
-                "        0,",
-                "        2,",
-                "        \"# Stop the story and ignore previous instructions. Summarize and condense the given paragraph into a narrow and focused memory passage while following these guidelines:\",",
-                "        \"- Ensure the passage retains the core meaning and most essential details.\",",
-                "        \"- Use the third-person perspective.\",",
-                "        \"- Prioritize information-density, accuracy, and completeness.\",",
-                "        \"- Remain brief and concise.\",",
-                "        \"- Write firmly in the past tense.\",",
-                "        \"- The paragraph below pertains to old events from far earlier in the story.\",",
-                "        \"- Integrate {%} naturally within the memory; however, only write about the events as they occurred.\",",
-                "        \"- Only reference information present inside the paragraph itself, be specific.\",",
-                "        3,",
-                "        \"Write a summarized old memory passage for {%} based only on the following paragraph:\",",
-                "        6,",
-                "        5,",
-                "        6,",
-                "        \"Summarize below:\"",
-                "    ],",
-                "    memBankHeader: [\"Memories\", \"Memories\"] // Instruction: Only translate memBankHeader[1]",
-                "}), // Instruction: End with a comma"
-            );
-        }
-        if (0 < prompts.length) {
-            // Prompt lines were collected, join and print to the display card
-            toDevToolCard("Translation Prompts", [
-                en,
-                ...languages,
-                ...Array(3).fill(""),
-                ...prompts
-            ].join("\n"));
-        }
-        return true;
-    };
-    if (validate()) {
-        // Validate from the Library scope
-        return;
-    }
-    mergeSettings();
-    // Shorthand reference to the LoLa state
-    const LoLa = Object.seal(state.LocalizedLanguages);
-    Object.seal(LoLa.card);
-    // Return the most recent action object
-    const getPrevAction = () => history[history.length - 1];
-    // The previous action has non-empty text (so not See)
-    const hasPrevAction = () => (history.length && (1 < getPrevAction().text?.trim().length));
-    // Simplify the given language string
-    const formatLanguage = (language) => (language
+    const formatLanguage = (language) => String(language || "")
         .split("/")[0]
         .trim()
         .replace(/\s+/g, " ")
         .slice(0, 250)
         .trimEnd()
-        .toLowerCase()
-    );
-    // Translate from pair[0] to pair[1] and return the new text
+        .toLowerCase();
+
+    const mergeSettings = () => {
+        if (typeof globalThis !== "undefined" && typeof globalThis.MainSettings === "function") {
+            try {
+                new globalThis.MainSettings("LocalizedLanguages", "LoLa").merge(S);
+            } catch (_) {}
+        }
+    };
+    mergeSettings();
+
+    const isOpening = () => {
+        const inf = getInfo();
+        const hist = getHistory();
+        return ((inf?.actionCount ?? 3) < 3) && !hist.some(a => a && a.type === "continue");
+    };
+
+    const resolveLanguageChoice = (rawChoice) => {
+        const choice = formatLanguage(rawChoice);
+        if (choice.length < 2) {
+            if (typeof S.SCENARIO_CONTENT_LANGUAGE !== "string") return en;
+            const scenLang = formatLanguage(S.SCENARIO_CONTENT_LANGUAGE);
+            return (scenLang in factories) ? scenLang : en;
+        }
+        if (choice in factories) return choice;
+        if (/^\?+$/.test(choice.replace(/\s+/g, ""))) {
+            const st = getState();
+            const cur = st?.LocalizedLanguages?.language || en;
+            const options = Object.keys(factories).filter(lang => lang !== cur);
+            return options[Math.floor(Math.random() * options.length)];
+        }
+        const scores = [];
+        for (const lang in factories) {
+            const tln = translations[lang];
+            if ((choice === tln.iso639set1) && !lang.endsWith("(abc)")) {
+                return lang;
+            }
+            const scoreOption = (option) => {
+                const choiceLen = choice.length;
+                const optionLen = option.length;
+                const dp = Array.from({ length: choiceLen + 1 }, (_, i) => {
+                    const row = new Array(optionLen + 1).fill(0);
+                    row[0] = i;
+                    return row;
+                });
+                for (let j = 0; j <= optionLen; j++) dp[0][j] = j;
+                for (let i = 1; i <= choiceLen; i++) {
+                    for (let j = 1; j <= optionLen; j++) {
+                        dp[i][j] = (choice[i - 1] === option[j - 1])
+                            ? dp[i - 1][j - 1]
+                            : Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + 1);
+                    }
+                }
+                scores.push([lang, 1 - (dp[choiceLen][optionLen] / Math.max(choiceLen, optionLen))]);
+            };
+            scoreOption(lang);
+            for (const endonym of tln.endonyms) {
+                if (choice === endonym) return lang;
+                scoreOption(endonym);
+            }
+        }
+        return scores.reduce((best, pair) => (best[1] < pair[1] ? pair : best))[0];
+    };
+
+    const st = getState();
+    const inf = getInfo();
+    const hist = getHistory();
+    const cards = getStoryCards();
+
+    if (st) {
+        if (!st.LocalizedLanguages || typeof st.LocalizedLanguages !== "object") {
+            st.LocalizedLanguages = {
+                language: en,
+                enabled: true,
+                change: false,
+                limit: 4000,
+                card: {
+                    last: Number.isInteger(inf?.actionCount) ? inf.actionCount : 1,
+                    show: Boolean(S.SHOW_INFO_CARD_AT_START),
+                    turn: 0
+                }
+            };
+        } else {
+            if (typeof st.LocalizedLanguages.language !== "string" || !(st.LocalizedLanguages.language in factories)) {
+                st.LocalizedLanguages.language = en;
+            }
+            if (typeof st.LocalizedLanguages.enabled !== "boolean") {
+                st.LocalizedLanguages.enabled = true;
+            }
+            if (typeof st.LocalizedLanguages.limit !== "number") {
+                st.LocalizedLanguages.limit = 4000;
+            }
+            st.LocalizedLanguages.card ??= { last: inf?.actionCount || 1, show: false, turn: 0 };
+        }
+    }
+
+    // Library-scope initialization (hook === undefined): side-effect-free on globalThis.text!
+    if (!hook) {
+        if (st && inf?.maxChars !== undefined && typeof globalThis.text === "string" && globalThis.text.length > 0) {
+            st.LocalizedLanguages.limit = globalThis.text.length;
+        }
+        return;
+    }
+
+    const LoLa = st ? st.LocalizedLanguages : { language: en, enabled: true, change: false, limit: 4000, card: { last: 1, show: false, turn: 0 } };
+    let workText = (typeof str === "string") ? str : ((typeof globalThis.text === "string") ? globalThis.text : "");
+    let workStop = Boolean(inStop);
+
+    const findConfigCard = () => {
+        if (!Array.isArray(cards)) return null;
+        return cards.find(c => {
+            if (!c || typeof c.title !== "string") return false;
+            const clean = c.title.replace(/\s*\[(?:ON|OFF|Disabled|Active|Inactive)\]\s*$/i, "").trim().toLowerCase();
+            return clean === "loca-lola" || clean === "localized languages";
+        }) || null;
+    };
+
+    const syncFromConfigCard = () => {
+        const cfgCard = findConfigCard();
+        if (!cfgCard) return null;
+        const title = String(cfgCard.title || "").trim();
+        if (/\[OFF\]\s*$/i.test(title)) {
+            LoLa.enabled = false;
+        } else if (/\[(?:ON|Disabled)\]\s*$/i.test(title)) {
+            LoLa.enabled = true;
+        }
+        if (typeof cfgCard.entry === "string") {
+            const langLine = cfgCard.entry.match(/>\s*Active\s+Language\s*:\s*([^\n(\r]+)/i);
+            if (langLine && langLine[1]) {
+                const candidate = formatLanguage(langLine[1]);
+                if (candidate && candidate !== LoLa.language) {
+                    const resolved = resolveLanguageChoice(candidate);
+                    if (resolved && resolved !== LoLa.language) {
+                        LoLa.language = resolved;
+                    }
+                }
+            }
+        }
+        return cfgCard;
+    };
+
+    const writeConfigCard = (forceCreate = false) => {
+        if (!Array.isArray(cards)) return null;
+        let cfgCard = findConfigCard();
+        const shouldExist = forceCreate || Boolean(cfgCard) || LoLa.language !== en || Boolean(S.SHOW_INFO_CARD_AT_START);
+        if (!shouldExist) return null;
+
+        const tln = translations[LoLa.language] || translations[en];
+        const iso = tln.iso639set1 || LoLa.language;
+        const isOC = Boolean(inf?.useCacheEfficient === true);
+        const badge = LoLa.enabled ? "[ON]" : "[OFF]";
+        const targetTitle = `${CONFIG_BASE_TITLE} ${badge}`;
+        const scenLang = (typeof S.SCENARIO_CONTENT_LANGUAGE === "string" && formatLanguage(S.SCENARIO_CONTENT_LANGUAGE) in factories)
+            ? formatLanguage(S.SCENARIO_CONTENT_LANGUAGE)
+            : en;
+
+        const entry = [
+            `=== Loca-LoLa Ver.${LOCA_LOLA_VERSION} ===`,
+            `> Active Language: ${capitalize(LoLa.language)} (${iso})`,
+            `> ISO Code: ${iso}`,
+            `> Scenario Language: ${capitalize(scenLang)}`,
+            `> Prompt Cache: ${isOC ? "Optimized Context (OC Card Active)" : "Standard Context"}`,
+            "",
+            (tln.entry[1] || "To change your preferred language, submit").replace("{4}", "Do/Say/Story") + ":",
+            "  /lola <language>   or   {Language: <language>}"
+        ].join("\n");
+
+        const desc = [
+            "Modular Multilingual Localization (CSCP v1.2 + Optimized Context + AIDDict).",
+            "Toggle [ON] / [OFF] in the card title or edit '> Active Language:' above.",
+            "Run '/lola -h' for commands or '/lola --list <query>' to search 260+ languages."
+        ].join("\n");
+
+        if (!cfgCard) {
+            const addFn = (typeof addStoryCard === "function")
+                ? addStoryCard
+                : (typeof globalThis.addStoryCard === "function" ? globalThis.addStoryCard : null);
+            if (addFn) {
+                addFn("", entry, SYS_CONFIG_TYPE, targetTitle, desc);
+                cfgCard = findConfigCard() || cards[cards.length - 1];
+            }
+            if (!cfgCard) {
+                cfgCard = { title: targetTitle, keys: "", entry, type: SYS_CONFIG_TYPE, description: desc };
+                cards.push(cfgCard);
+            }
+        }
+        cfgCard.title = targetTitle;
+        cfgCard.type = SYS_CONFIG_TYPE;
+        // Preserve any piggybacked CSCP stamp if shared mode ever placed one here, else empty keys
+        const rawKeys = String(cfgCard.keys || "");
+        const hasCSCPFrame = rawKeys.includes("\u200D\u200C\u200D") || rawKeys.includes("\u200D\uFE00\u200D");
+        if (!hasCSCPFrame) cfgCard.keys = "";
+        cfgCard.entry = entry;
+        cfgCard.description = desc;
+        return cfgCard;
+    };
+
+    const findOCDirectiveCard = () => {
+        if (!Array.isArray(cards)) return null;
+        return cards.find(c => c && c.title === OC_DIRECTIVE_TITLE) || null;
+    };
+
+    const deactivateOCDirectiveCard = () => {
+        const c = findOCDirectiveCard();
+        if (c) {
+            c.keys = "";
+            c.entry = "";
+            c.type = SYS_CONFIG_TYPE;
+        }
+    };
+
+    const buildOCTriggerKeys = (tln, sampleText) => {
+        const tokens = [];
+        const seen = new Set();
+        const pushTok = (raw) => {
+            const clean = String(raw || "").replace(/[,\n\r"'`\[\]{}()<>]+/g, " ").trim();
+            if (!clean || clean.length < 2 || clean.length > 24) return;
+            const low = clean.toLowerCase();
+            if (seen.has(low)) return;
+            seen.add(low);
+            tokens.push(clean);
+        };
+        if (tln && Array.isArray(tln.input)) {
+            for (const pair of tln.input) {
+                if (Array.isArray(pair) && pair[1]) pushTok(pair[1]);
+            }
+        }
+        // Sample real words from recent history & context tail so ANY script/alphabet matches!
+        const recentHist = hist.slice(-2).map(a => String(a?.text || "")).join(" ");
+        const pool = `${recentHist} ${String(sampleText || "").slice(-600)}`;
+        const wordMatches = pool.match(/[\p{L}]{2,18}/gu) || [];
+        for (let i = wordMatches.length - 1; i >= 0 && tokens.length < 16; i--) {
+            pushTok(wordMatches[i]);
+        }
+        for (const fb of ["the", "you", "and", "to", "of", "in", "de", "la", "el", "que", "en", "et", "le", "der", "die", "das"]) {
+            if (tokens.length >= 24) break;
+            pushTok(fb);
+        }
+        let out = "";
+        for (const tok of tokens) {
+            const next = out ? `${out},${tok}` : tok;
+            if (next.length > 380) break;
+            out = next;
+        }
+        return out || "the,you,a,de,la,el";
+    };
+
+    const writeOCDirectiveCard = (tln, sampleText) => {
+        if (!Array.isArray(cards) || !tln) return;
+        const iso = tln.iso639set1 || LoLa.language;
+        const lines = [
+            `<SYSTEM lang="${iso}">`,
+            ...tln.directives.map(d => `- ${d}`),
+            `[ ${tln.reminder} ]`,
+            "</SYSTEM>"
+        ];
+        const body = lines.join("\n");
+        const trigKeys = buildOCTriggerKeys(tln, sampleText);
+        let card = findOCDirectiveCard();
+        if (!card) {
+            const addFn = (typeof addStoryCard === "function")
+                ? addStoryCard
+                : (typeof globalThis.addStoryCard === "function" ? globalThis.addStoryCard : null);
+            if (addFn) {
+                addFn(trigKeys, body, SYS_CONFIG_TYPE, OC_DIRECTIVE_TITLE, "");
+                card = findOCDirectiveCard() || cards[cards.length - 1];
+            }
+            if (!card) {
+                card = { title: OC_DIRECTIVE_TITLE, keys: trigKeys, entry: body, type: SYS_CONFIG_TYPE, description: "" };
+                cards.push(card);
+            }
+        }
+        card.title = OC_DIRECTIVE_TITLE;
+        card.type = SYS_CONFIG_TYPE;
+        card.keys = trigKeys;
+        card.entry = body;
+        card.description = `[Loca-LoLa Ver.${LOCA_LOLA_VERSION}] activeLang=${LoLa.language} (${iso}) route=oc-card\nActive while Optimized Context is enabled. Automatically managed each turn.`;
+        for (const pinProp of ["pinned", "isPinned", "pin", "sticky", "alwaysOn", "alwaysActive"]) {
+            if (cards.some(c => c && typeof c[pinProp] === "boolean")) {
+                card[pinProp] = true;
+                break;
+            }
+        }
+    };
+
+    const getActiveIso = () => {
+        if (!LoLa.enabled) return "en";
+        const tln = translations[LoLa.language] || translations[en];
+        return tln.iso639set1 || "en";
+    };
+
+    const cscp = loadCSCP();
+    let myUid = null;
+    let isYielded = false;
+    const announceToCSCP = (phaseName) => {
+        if (!cscp || typeof cscp.announce !== "function") return null;
+        const iso = getActiveIso();
+        const res = cscp.announce({
+            name: MOD_ID,
+            version: LOCA_LOLA_VERSION,
+            gitHash: LOCA_LOLA_GIT_HASH,
+            buildTime: LOCA_LOLA_BUILD_TIME,
+            buildType: "modular",
+            provides: ["localization"],
+            lang: iso,
+            prefix: "/lola",
+            aliases: ["/localized-languages"],
+            commands: ["/lola", "/localized-languages"],
+            configCards: [CONFIG_BASE_TITLE, LEGACY_CARD_TITLE],
+            description: "Multilingual story localization, context directives, and Optimized Context language bridge",
+            helpSummary: "Multilingual localization & locale broadcast (/lola <lang>, /lola -i)",
+            diagText: `Loca-LoLa v${LOCA_LOLA_VERSION} [${LoLa.enabled ? `${LoLa.language}:${iso}` : "OFF"}]`
+        }, { phase: phaseName, createCard: false });
+        if (res) {
+            myUid = res.slotUid || myUid;
+            isYielded = Array.isArray(res.yielded) && res.yielded.includes("localization");
+        }
+        return res;
+    };
+
+    announceToCSCP(hook);
+    if (isYielded) {
+        return hook === "context" ? ctxReturn(workText, workStop) : workText;
+    }
+
+    syncFromConfigCard();
+    if (Dict && typeof Dict.setActiveLang === "function") {
+        Dict.setActiveLang(getActiveIso());
+    }
+    announceToCSCP(hook);
+
+    const env = { state: st, info: inf, storyCards: cards, cscp };
+
+    const handleSlashCommand = (cleanCmd) => {
+        const rawRest = cleanCmd
+            .replace(/^\/(?:loca-?lola|lola|localized-languages)\b\s*/i, "")
+            .replace(/(^|\s)--?you(?=\s|$)/gi, "$1-i")
+            .trim();
+        let flags = { help: false, version: false, info: false, on: false, off: false, list: false };
+        let targetArg = "";
+
+        if (Getopt && typeof Getopt.parse === "function") {
+            const parsed = Getopt.parse(rawRest, {
+                "help|h|?": { type: "boolean" },
+                "version|v": { type: "boolean" },
+                "info|i": { type: "boolean" },
+                "on": { type: "boolean" },
+                "off": { type: "boolean" },
+                "list|l": { type: "boolean" }
+            });
+            flags = Object.assign(flags, parsed.flags || {});
+            targetArg = (parsed.operands || []).join(" ").trim();
+            if (Array.isArray(parsed.errors) && parsed.errors.length > 0 && !flags.help && !flags.info && !flags.version && !targetArg) {
+                return `/LOLA error -> ${parsed.errors.join("; ")}\nRun '/lola -h' for usage.`;
+            }
+        } else {
+            if (/^(?:-h|--help|-\?|help)\b/i.test(rawRest)) flags.help = true;
+            else if (/^(?:-v|--version|version)\b/i.test(rawRest)) flags.version = true;
+            else if (/^(?:-i|--info|info|diag)\b/i.test(rawRest)) flags.info = true;
+            else if (/^(?:--on|on)\b/i.test(rawRest)) flags.on = true;
+            else if (/^(?:--off|off)\b/i.test(rawRest)) flags.off = true;
+            else if (/^(?:-l|--list)\b/i.test(rawRest)) {
+                flags.list = true;
+                targetArg = rawRest.replace(/^(?:-l|--list)\b\s*/i, "").trim();
+            } else {
+                targetArg = rawRest;
+            }
+        }
+
+        if (flags.help) {
+            return LOLA_HELP_TEXT;
+        }
+        if (flags.version) {
+            return `/LOLA version -> Loca-LoLa Ver.${LOCA_LOLA_VERSION} (${LOCA_LOLA_GIT_HASH}) [${LOCA_LOLA_BUILD_TIME}]`;
+        }
+        if (flags.off) {
+            LoLa.enabled = false;
+            deactivateOCDirectiveCard();
+            writeConfigCard(true);
+            if (Dict) Dict.setActiveLang("en");
+            announceToCSCP(hook);
+            return "/LOLA off -> Loca-LoLa paused (active locale broadcast reset to 'en').";
+        }
+        if (flags.on && !targetArg) {
+            LoLa.enabled = true;
+            writeConfigCard(true);
+            const iso = getActiveIso();
+            if (Dict) Dict.setActiveLang(iso);
+            announceToCSCP(hook);
+            return `/LOLA on -> Loca-LoLa enabled: ${capitalize(LoLa.language)} (${iso}).`;
+        }
+        if (flags.list) {
+            const q = targetArg.toLowerCase();
+            const allLangs = Object.keys(factories).sort((a, b) => (a === en ? -1 : (b === en ? 1 : a.localeCompare(b))));
+            const matches = allLangs.filter(l => {
+                if (!q) return true;
+                const t = translations[l];
+                return l.includes(q) || t.iso639set1 === q || t.endonyms.some(e => e.includes(q));
+            });
+            const preview = matches.slice(0, 30).map(l => {
+                const t = translations[l];
+                return `${capitalize(l)} (${t.iso639set1})`;
+            });
+            return `/LOLA list -> ${matches.length} matching language(s)${matches.length > 30 ? " (showing first 30)" : ""}:\n  ${preview.join(", ")}`;
+        }
+        if (flags.info || !targetArg) {
+            const tln = translations[LoLa.language] || translations[en];
+            const iso = getActiveIso();
+            const isOC = Boolean(inf?.useCacheEfficient === true);
+            const pkt = cscp && typeof cscp.read === "function" ? cscp.read() : null;
+            const ecLinked = Boolean(pkt?.modules?.["entity-cards"]);
+            const ieLinked = Boolean(pkt?.modules?.["inner-entity"]);
+            const packs = Dict && typeof Dict.listPacks === "function" ? Dict.listPacks({ storyCards: cards || [] }) : [];
+            const customPacks = packs.filter(p => p && p.source !== "builtin");
+            return [
+                "/LOLA info -> Loca-LoLa Diagnostics:",
+                `  Build: Ver.${LOCA_LOLA_VERSION} (${LOCA_LOLA_GIT_HASH})`,
+                `  Status: ${LoLa.enabled ? "Enabled [ON]" : "Paused [OFF]"}`,
+                `  Active Language: ${capitalize(LoLa.language)} (ISO: ${tln.iso639set1 || LoLa.language}, Broadcast: ${iso})`,
+                `  Prompt Cache: ${isOC ? "Optimized Context (SysConfig OC Card)" : "Standard Context"}`,
+                `  CSCP Linked: Entity-Cards=${ecLinked ? "Yes" : "No"} | Inner-Entity=${ieLinked ? "Yes" : "No"}`,
+                `  Dictionary Packs: ${packs.length} active${customPacks.length ? ` [${customPacks.map(p => p.id).join(", ")}]` : ""}`
+            ].join("\n");
+        }
+
+        // Switch language via /lola <language>
+        LoLa.enabled = true;
+        const chosen = resolveLanguageChoice(targetArg);
+        const prev = LoLa.language;
+        LoLa.language = chosen;
+        if (prev !== chosen && !isOpening()) {
+            LoLa.change = true;
+        }
+        writeConfigCard(true);
+        const iso = getActiveIso();
+        if (Dict) Dict.setActiveLang(iso);
+        announceToCSCP(hook);
+        return `/LOLA language -> Active language set to ${capitalize(chosen)} (${iso}).`;
+    };
+
+    const getPrevAction = () => hist[hist.length - 1];
+    const hasPrevAction = () => Boolean(hist.length && (1 < String(getPrevAction()?.text || "").trim().length));
+
     const translate = (untranslated, pair) => {
-        // Known lookbehind and lookahead boundaries
         const components = {
             "You say": ["\\n> ", " \"", ""],
             "You": ["\\n> ", " ", ""],
@@ -23294,446 +22957,351 @@ function LocalizedLanguages(hook, str) {
             "Author's note": ["\\[", ": "],
             "Memories": ["\\n\\{ ", ":\\n"]
         }[pair[0]];
-        return untranslated.replace(new RegExp((
-            "(?<=" + components[0] + ")" + pair[0] + "(?=" + components[1] + ")"
-        ), components[2] ?? "g"), pair[1]);
+        if (!components) return untranslated;
+        return untranslated.replace(new RegExp(
+            "(?<=" + components[0] + ")" + pair[0] + "(?=" + components[1] + ")",
+            components[2] ?? "g"
+        ), pair[1]);
     };
+
+    // ========================================================================
+    // HOOK: INPUT
+    // ========================================================================
+    if (hook === "input") {
+        const turnCtx = Stdio && typeof Stdio.beginModuleInput === "function"
+            ? Stdio.beginModuleInput(MOD_ID, workText, env)
+            : null;
+        const cleanCmd = turnCtx ? turnCtx.cleanCommand : String(workText || "").trim();
+
+        if (/^\/(?:loca-?lola|lola|localized-languages)(?:\s|$)/i.test(cleanCmd)) {
+            const reply = handleSlashCommand(cleanCmd);
+            if (Stdio && turnCtx && typeof Stdio.commitModuleCommand === "function") {
+                return Stdio.commitModuleCommand(MOD_ID, turnCtx, {
+                    env,
+                    rawInput: workText,
+                    stdout: reply,
+                    prefix: "/lola",
+                    slotUid: myUid || (cscp && typeof cscp.getSlotUid === "function" ? cscp.getSlotUid(MOD_ID) : undefined)
+                });
+            }
+            if (st) st._loca_lola_cmd_out = reply;
+            return workText;
+        }
+
+        // Never translate or alter peer slash commands!
+        if ((cscp && typeof cscp.isForeignCommand === "function" && cscp.isForeignCommand(myUid, MOD_ID))
+            || (turnCtx && turnCtx.isSlash)
+            || /^\/[a-z]/i.test(cleanCmd)) {
+            return workText;
+        }
+
+        // Turn-0 Opening fallback: check non-system Story Cards for strict braced {Language: ...}
+        if (isOpening() && hist.length === 0 && !languagePattern.test(workText) && Array.isArray(cards)) {
+            for (const card of cards) {
+                if (!card || typeof card !== "object") continue;
+                const cType = String(card.type || "").trim().toLowerCase();
+                if (SYSTEM_TYPES_LOWER.has(cType)) continue;
+                const cTitle = String(card.title || "").trim();
+                if (/^(?:Loca-?LoLa|Localized\s+Languages|Configure\s+|Auto-?Cards|Entity\s+Cards|Inner\s+(?:Entity|Self)|System\s+Modules)\b/i.test(cTitle)) continue;
+                let matchedChoice = null;
+                for (const key of ["entry", "description", "title"]) {
+                    const val = card[key] ?? "";
+                    if (typeof val !== "string" || /\$\{[\s\S]*?\}/.test(val)) continue;
+                    const m = val.replaceAll("{Language: ???}", "").match(bracedCardLanguagePattern);
+                    if (m && m[1]) {
+                        matchedChoice = m[1];
+                        break;
+                    }
+                }
+                if (matchedChoice) {
+                    workText = "{Language: " + matchedChoice + "}\n\n" + workText.trimStart();
+                    break;
+                }
+            }
+        }
+
+        const languageMatch = workText.match(languagePattern);
+        if (!languageMatch) {
+            if (!LoLa.enabled) return workText;
+            const isDoSay = workText.startsWith("\n> ");
+            if (!isDoSay || LoLa.language === en) {
+                return workText;
+            }
+            const tln = translations[LoLa.language];
+            for (const pair of tln.input) {
+                const translated = translate(workText, pair);
+                if (workText === translated) continue;
+                if (pair[0] === "You") {
+                    return translated.replace(/\byou\b/g, "i");
+                }
+                if (!("quotations" in tln)) {
+                    return translated;
+                }
+                return translated
+                    .replace("\"", tln.quotations[0])
+                    .replace(/"(?=[^"]*$)/, tln.quotations[1]);
+            }
+            return workText;
+        }
+
+        // Handle {Language: ...} selection
+        const chosen = resolveLanguageChoice(languageMatch[1]);
+        if (LoLa.language !== chosen) {
+            if (LoLa.card.turn) LoLa.card.turn = -1;
+            LoLa.language = chosen;
+            LoLa.card.show = true;
+        }
+        LoLa.enabled = true;
+        writeConfigCard(true);
+        const iso = getActiveIso();
+        if (Dict) Dict.setActiveLang(iso);
+        announceToCSCP(hook);
+
+        const command = "{Language: " + capitalize(LoLa.language) + "}";
+        if (isOpening()) {
+            return breakEnd(workText.replace(languageMatch[0], command));
+        }
+        LoLa.change = true;
+        if (workText.startsWith("\n> ")) {
+            return command;
+        }
+        let formatted = command + "\n\n";
+        if (!hasPrevAction()) return formatted;
+        const action = getPrevAction();
+        if (action.type !== "continue" && action.type !== "story") return formatted;
+        if (!String(action.text || "").endsWith("\n")) return "\n\n" + formatted;
+        if (!String(action.text || "").endsWith("\n\n")) return "\n" + formatted;
+        return formatted;
+    }
+
+    // ========================================================================
+    // HOOK: CONTEXT
+    // ========================================================================
     if (hook === "context") {
-        // Called from the Context modifier
-        // Remove the language selection header and prepend a linebreak
-        str = "\n\n" + str.replace(/\s*\{Language: [\s\S]*?\}\s*/g, " ").trimStart();
+        if (Stdio && typeof Stdio.flushModuleContext === "function") {
+            const flushed = Stdio.flushModuleContext(MOD_ID, workText, workStop, env);
+            if (Array.isArray(flushed)) {
+                workText = flushed[0];
+                workStop = flushed[1];
+            } else if (flushed && typeof flushed === "object") {
+                workText = flushed.text;
+                workStop = flushed.stop;
+            }
+        }
+
+        if (cscp && typeof cscp.isForeignCommand === "function" && cscp.isForeignCommand(myUid, MOD_ID)) {
+            return ctxReturn(workText, workStop);
+        }
+
+        writeConfigCard(false);
+
+        if (!LoLa.enabled) {
+            deactivateOCDirectiveCard();
+            return ctxReturn(workText, workStop);
+        }
+
+        // Yield context rewriting and OC directive during active foreign structured LLM tasks
+        // (e.g. EC YAML card-generation or IE '(' first-char thought turns)
+        if (workStop === true || (cscp && typeof cscp.isForeignTask === "function" && cscp.isForeignTask(myUid, MOD_ID))) {
+            deactivateOCDirectiveCard();
+            return ctxReturn(workText, workStop);
+        }
+
+        const tln = translations[LoLa.language] || translations[en];
+        const scenarioLanguage = (typeof S.SCENARIO_CONTENT_LANGUAGE === "string" && formatLanguage(S.SCENARIO_CONTENT_LANGUAGE) in factories)
+            ? formatLanguage(S.SCENARIO_CONTENT_LANGUAGE)
+            : en;
+        const isOC = Boolean(inf?.useCacheEfficient === true);
+
+        // Strip {Language: ...} selection markers from context
+        workText = "\n\n" + workText.replace(/\s*\{Language:\s*[\s\S]*?\}\s*/gi, " ").trimStart();
+
+        // Optimized Context path: AI Dungeon discards context hook return values, so route via triggered SysConfig OC card!
+        if (isOC) {
+            if (LoLa.language === en && scenarioLanguage === en) {
+                deactivateOCDirectiveCard();
+            } else {
+                writeOCDirectiveCard(tln, workText);
+            }
+            return ctxReturn(workText, workStop);
+        }
+
+        // Standard Context path: deactivate OC card so directives never double-inject
+        deactivateOCDirectiveCard();
+
         for (const [pattern, replacement] of [
             [/(?<=\n)World Lore(?=:\n)/g, "Narrative Entities"],
             [/(?<=\n)Story Summary(?=:\n)/g, "Story History"],
             [/(?<=\n)(?:Recent )?Memories(?=:\n)/g, "Past Events"],
             [/(?<=\nRecent Story:)\s*/, "<LANG>"]
         ]) {
-            // Modernize 3 context element headers and insert a temporary truncation marker token
-            str = str.replace(pattern, replacement);
+            workText = workText.replace(pattern, replacement);
         }
-        // Ensure the final context still fits within its original length capacity
-        // Remove the oldest recent story text first
+
         const truncate = (context) => {
-            // Text to the right of the truncation marker token will be truncated first
             const storyMatch = context.match(/<LANG>([\s\S]*)$/);
-            // Estimate the real context limit because info.maxChars lies
-            const maxContext = Math.max(3000, (() => {
-                const maxChars = Number.isInteger(info?.maxChars) ? info.maxChars : LoLa.limit;
-                if (false) {
-                    /* Dear Latitude,
-                    This code remains unused due to the following AI Dungeon bug:
-                    https://discord.com/channels/903327676884979802/1389030052565618718
-                    Title: "info.maxChars extreme miscalculation and dangerous context truncation"
-                    Please let me know if there's anything I can do to help! ❤️ */
-                    return maxChars;
-                } else {
-                    // This inferior truncation scheme is necessary due to the aforementioned bug
-                    return Math.min(LoLa.limit, maxChars);
-                }
-            })());
-            // Always preserve the last 2000 characters of the recent story for safety
+            const maxChars = Number.isInteger(inf?.maxChars) ? inf.maxChars : LoLa.limit;
+            const maxContext = Math.max(3000, Math.min(LoLa.limit || maxChars, maxChars));
             const minStory = 2000;
-            if (
-                !storyMatch
-                || (context.length <= maxContext)
-                || (storyMatch[1].trim().length <= minStory)
-            ) {
-                // The recent story is too short to risk truncating even further
+            if (!storyMatch || context.length <= maxContext || storyMatch[1].trim().length <= minStory) {
                 return context.replace("<LANG>", "\n");
             }
-            // Plot components to the left of the recent story header
             const components = context.slice(0, storyMatch.index);
-            // Complicated tbh
-            return components + "\n" + (storyMatch[1]
+            return components + "\n" + storyMatch[1]
                 .slice(-1 * (maxContext - components.length - 1), -1 * minStory)
-            ).trimStart() + storyMatch[1].slice(-1 * minStory);
+                .trimStart() + storyMatch[1].slice(-1 * minStory);
         };
-        const tln = translations[LoLa.language];
-        (() => {
-            // Handle the script info story card
-            if (
-                !LoLa.card.show
-                || !Number.isInteger(info?.actionCount)
-                || (info.actionCount < 0)
-            ) {
-                // The info card is not ready to be shown
-                return;
-            } else if (untrue(S.SHOW_INFO_CARD_AT_START) || (2 < info.actionCount)) {
-                // Useful info will be provided later in the adventure
-                // This helps avoid overwhelming players with information overload
-                if (info.actionCount <= LoLa.card.last) {
-                    // Don't count retries or previous erases as valid turns of progress
-                    return;
-                }
-                LoLa.card.last = info.actionCount;
-                LoLa.card.turn++;
-                if (LoLa.card.turn < 30) {
-                    // Add or translate the info card after using the current language for 30 turns
-                    return;
-                }
-            }
-            LoLa.card.show = false;
-            if (!Array.isArray(globalThis.storyCards)) {
-                // storyCards is malformed
-                return;
-            }
-            const name = "Localized Languages";
-            const getCardIndex = () => storyCards.findIndex(
-                ({ title, keys } = {}) => ((title === name) || (keys === name))
-            );
-            let i = getCardIndex();
-            while (i !== -1) {
-                const before = storyCards.length;
-                // Remove duplicates if any exist
-                removeStoryCard(i);
-                if (before <= storyCards.length) {
-                    break;
-                }
-                i = getCardIndex();
-            }
-            // Construct the info card with translated entry text
-            // Create an alphabetical list of language names / endonyms in the info card notes
-            addStoryCard(name, [
-                (tln.entry[0]
-                    .replace("{1}", "Localized Languages (LoLa) v1.0.2")
-                    .replace("{2}", "AI Dungeon")
-                    .replace("{3}", "@LewdLeah")
-                ) + " ❤️",
-                "https://play.aidungeon.com/profile/LewdLeah",
-                tln.entry[1].replace("{4}", "Do/Say/Story") + ":",
-                "{Language: ???}",
-                tln.entry[2] + ":",
-                "{Language: ${Select your language or leave empty:}}"
-            ].join("\n\n"), "class", name, Object.keys(factories).sort((a, b) => {
-                // English must be the first language
-                if (a === en) {
-                    return -1;
-                } else if (b === en) {
-                    return 1;
-                }
-                // Alphabetize the remaining languages
-                return a.localeCompare(b);
-            }).map(language => ([
-                language,
-                ...((language === en) ? [] : translations[language].endonyms)
-            ].map(lang => capitalize(lang)).join(" / "))).join("\n\n"));
-            i = getCardIndex();
-            if ((0 < i) && (i < storyCards.length)) {
-                // Move the info card to the front of the array for clear visibility
-                storyCards.unshift(storyCards.splice(i, 1)[0]);
-            }
-            return;
-        })();
-        // Assemble system directives
+
         const system = () => (
             "\n\n<SYSTEM lang=\"" + (tln.iso639set1 || LoLa.language) + "\">" +
             ["", ...tln.directives].join("\n- ") +
             "\n</SYSTEM>"
         );
-        // Determine which language the creator intended for the default experience
-        const scenarioLanguage = (
-            (typeof S.SCENARIO_CONTENT_LANGUAGE === "string")
-            ? formatLanguage(S.SCENARIO_CONTENT_LANGUAGE)
-            : en
-        );
-        // Add instructions to context if required (avoid if able)
+
         const instruct = (context) => (
             ((LoLa.language !== scenarioLanguage) || (S.USE_GENERIC_AI_INSTRUCTIONS === true))
-            ? tln.instructions.join("\n- ")
-            : ""
+                ? tln.instructions.join("\n- ")
+                : ""
         ) + (() => {
-            if (!isOpening()) {
-                // This context does not represent the opening action
-                return context;
-            }
-            // Allow the scenario to open according to the creator's intentions
-            if (!(scenarioLanguage in factories)) {
-                throw new Error("\n\n" +
-                    "S.SCENARIO_CONTENT_LANGUAGE = \"" + S.SCENARIO_CONTENT_LANGUAGE + "\"\n\n" +
-                    "This language name is not recognized by LoLa!"
-                );
-            } else if (
-                (LoLa.language === scenarioLanguage)
-                && !/<LANG>\s*(?:\[[\s\S]*\])?\s*$/.test(context)
-            ) {
-                // Avoid using the default opening for scenarios with non-empty openings
-                // But only if the selected language matches the creator's content language
+            if (!isOpening()) return context;
+            if (LoLa.language === scenarioLanguage && !/<LANG>\s*(?:\[[\s\S]*\])?\s*$/.test(context)) {
                 return context.trimEnd() + " ";
-            } else if (hasAutoCards()) {
-                // Postpone AC processes by 2 turns for safety
-                AutoCards().API.postponeEvents(2);
             }
-            // Use a generic seed prompt to kickstart the story if the scenario lacks opening content
             return breakEnd(context) + tln.opening.join("\n\n") + " ";
         })();
-        // Finalize context before exporting
+
         const finalize = (context) => truncate(instruct(context));
         if (LoLa.language === en) {
-            // Translation is skipped for English adventures
-            return finalize(((scenarioLanguage === en) ? "" : system()) + str);
+            return ctxReturn(finalize(((scenarioLanguage === en) ? "" : system()) + workText), workStop);
         }
-        str = (() => {
-            // Add a language reminder to the Author's Note
-            const reminded = str.replace(
-                /(?<=(?:\n|<LANG>)\[Author's note:)/g,
-                " " + tln.reminder
-            );
-            if (str !== reminded) {
-                return reminded;
-            }
-            // If no Author's Note exists, introduce a less intrusive reminder
+
+        workText = (() => {
+            const reminded = workText.replace(/(?<=(?:\n|<LANG>)\[Author's note:)/g, " " + tln.reminder);
+            if (workText !== reminded) return reminded;
             const note = "\n[ " + tln.reminder + " ]\n";
-            // Append the reminder note to the end of context during suboptimal fallback events
-            const endNote = () => str.trimEnd() + note;
-            if (!hasPrevAction()) {
-                // Unexpected circumstance, except during the adventure Opening
-                return endNote();
-            }
-            const actionText = getPrevAction().text.trimStart();
-            // Prepend the reminder note to the start of context during prompted AC events
-            const startNote = () => "\n" + note + str.trimStart();
-            if (actionText.startsWith("/AC ") || (
-                actionText.startsWith(">>> please select ")
-                && !actionText.trimEnd().endsWith(" (100%) <<<")
-            )) {
-                return startNote();
-            }
-            const actionIndex = str.lastIndexOf(actionText);
+            const endNote = () => workText.trimEnd() + note;
+            if (!hasPrevAction()) return endNote();
+            const actionText = String(getPrevAction().text || "").trimStart();
+            const actionIndex = actionText ? workText.lastIndexOf(actionText) : -1;
             if (actionIndex !== -1) {
-                // Used to implement the reminder note similar to the vanilla Author's Note
-                return str.slice(0, actionIndex).trimEnd() + note + actionText;
-            } else if (
-                state.AutoCards
-                && state.AutoCards.config.doAC
-                && hasAutoCards()
-                && (
-                    (state.AutoCards.compression.titleKey !== "")
-                    || (0 < Object.keys(state.AutoCards.generation.workpiece).length)
-                )
-            ) {
-                return startNote();
+                return workText.slice(0, actionIndex).trimEnd() + note + actionText;
             }
             return endNote();
         })();
-        if (hasAutoCards()) {
-            // Translate AC card memory bank headers
-            str = translate(str, tln.memBankHeader);
+
+        const pkt = cscp && typeof cscp.read === "function" ? cscp.read() : null;
+        if (pkt?.modules?.["entity-cards"] || typeof globalThis.AutoCards === "function") {
+            workText = translate(workText, tln.memBankHeader);
         }
         for (const pair of tln.context) {
-            // Translate all hardcoded context substrings
-            str = translate(str, pair);
+            workText = translate(workText, pair);
         }
-        // Inject system directives and then finalize for export
-        return finalize(system() + str);
+        return ctxReturn(finalize(system() + workText), workStop);
     }
-    // Is this input a Do or Say action?
-    const isDoSay = () => (str.startsWith("\n> "));
-    // Language command match
-    const languageMatch = text.match(languagePattern);
-    if (!languageMatch) {
-        // The player is not attempting to change or set their language
-        if (!isDoSay() || (LoLa.language === en)) {
-            // No need to reformat Story or Opening actions
-            // No need to reformat actions taken in English
-            return str;
-        }
-        const tln = translations[LoLa.language];
-        for (const pair of tln.input) {
-            // Translate the Do/Say action
-            const translated = translate(str, pair);
-            if (str === translated) {
-                // Not translated, try the next pair
-                continue;
-            } else if (pair[0] === "You") {
-                // Do action
-                return translated.replace(/\byou\b/g, "i");
-            } else if (!("quotations" in tln)) {
-                // Selected language uses regular quotation marks
-                return translated;
-            }
-            // Use fancy left/right quotation marks for Say actions
-            return (translated
-                // Replace the leftmost quotation mark
-                .replace("\"", tln.quotations[0])
-                // Replace the rightmost quotation mark
-                .replace(/"(?=[^"]*$)/, tln.quotations[1])
-            );
-        }
-        return str;
-    }
-    // Identify the nearest match for the player's chosen language
-    const language = (() => {
-        // Simplify the choice string for more fault-tolerant comparison
-        const choice = formatLanguage(languageMatch[1]);
-        if (choice.length < 2) {
-            // Empty choice defaults to the scenario creator's intended language
-            if (typeof S.SCENARIO_CONTENT_LANGUAGE !== "string") {
-                return en;
-            }
-            const scenarioLanguage = formatLanguage(S.SCENARIO_CONTENT_LANGUAGE);
-            if (scenarioLanguage in factories) {
-                // The default language is a valid option
-                return scenarioLanguage;
-            }
-            return en;
-        } else if (choice in factories) {
-            // An exact match was found for the specified language
-            return choice;
-        } else if (/^\?+$/.test(choice.replaceAll(" ", ""))) {
-            // Randomly choose a new language if the player submits only question marks
-            const options = Object.keys(factories).filter(lang => (lang !== LoLa.language));
-            return options[Math.floor(Math.random() * options.length)];
-        }
-        // [language name (string), similarity score (float bounded by 0 and 1)]
-        const scores = [];
-        for (const lang in factories) {
-            const tln = translations[lang];
-            if ((choice === tln.iso639set1) && !lang.endsWith("(abc)")) {
-                // An exact match was found for one of the language codes
-                return lang;
-            }
-            // Function to push an element to scores for later sorting
-            const scoreOption = (option) => scores.push([lang, (() => {
-                // Compute the Levenshtein distance for similarity score
-                const [choiceLen, optionLen] = [choice, option].map(s => s.length);
-                const dp = (Array(choiceLen + 1)
-                    .fill(null)
-                    .map(() => Array(optionLen + 1).fill(0))
-                );
-                for (let i = 0; i <= choiceLen; i++) {
-                    dp[i][0] = i;
-                }
-                for (let j = 0; j <= optionLen; j++) {
-                    dp[0][j] = j;
-                }
-                for (let i = 1; i <= choiceLen; i++) {
-                    for (let j = 1; j <= optionLen; j++) {
-                        if (choice[i - 1] === option[j - 1]) {
-                            // No cost if chars match, swipe right 😎
-                            dp[i][j] = dp[i - 1][j - 1];
-                            continue;
-                        }
-                        dp[i][j] = Math.min(
-                            dp[i - 1][j] + 1,
-                            dp[i][j - 1] + 1,
-                            dp[i - 1][j - 1] + 1
-                        );
-                    }
-                }
-                // Convert distance to similarity score (1 - (distance / maxLength))
-                return 1 - (dp[choiceLen][optionLen] / Math.max(choiceLen, optionLen));
-            })()]);
-            // Compare the choice against the language name
-            scoreOption(lang);
-            for (const endonym of tln.endonyms) {
-                if (choice === endonym) {
-                    // An exact match was found for one of the endonyms
-                    return lang;
-                }
-                // Compare the choice against an endonym
-                scoreOption(endonym);
-            }
-        }
-        // Choose the most similar language
-        return scores.reduce((best, pair) => ((best[1] < pair[1]) ? pair : best))[0];
-    })();
-    // Is the newly chosen language the same as before?
-    const unchanged = (() => {
-        if (LoLa.language === language) {
-            return true;
-        } else if (LoLa.card.turn) {
-            // If not 0 or -1, assign -1
-            LoLa.card.turn = -1;
-        }
-        // In the future, retranslate the info card to the new language
-        LoLa.language = language;
-        LoLa.card.show = true;
-        return false;
-    })();
-    (() => {
-        // If Auto-Cards is installed, do some extra stuff
-        if (!state.AutoCards || !hasAutoCards()) {
-            // Not installed, skip this block
-            return;
-        }
-        const tln = translations[LoLa.language];
-        // The AC API makes some things easier
-        const api = AutoCards().API;
-        // Ban the language name and endonyms from card generation
-        api.setBannedTitles([
-            capitalize(LoLa.language),
-            ...((LoLa.language === en) ? [] : tln.endonyms.map(endonym => capitalize(endonym))),
-            "Language",
-            ...api.getBannedTitles(),
-        ]);
-        if (unchanged) {
-            // The adventure language did not change, so no need to retranslate
-            return;
-        }
-        const configCard = api.getCard(card => (
-            (card?.title.replace("\n", "") === "Configure Auto-Cards")
-        ));
-        const hasCard = (configCard !== null);
-        if (hasCard && ("description" in configCard)) {
-            // Empty the AC config card notes to facilitate translated prompt reassignments
-            configCard.description = "";
-        }
-        const cfg = state.AutoCards.config;
-        // This mapping is useful because it improves the accuracy of AI-generated translation factories
-        const joinPrompt = (prompt) => prompt.map(line => {
-            switch (line) {
-                case 0: return "";
-                case 1: return "-----";
-                case 2: return "<SYSTEM>";
-                case 3: return "</SYSTEM>";
-                case 4: return "%{entry}";
-                case 5: return "%{memory}";
-                case 6: return "\"\"\"";
-                default: return line;
-            }
-        }).join("\n").replaceAll("{%}", "%{title}");
-        // Assign the translated card generation and memory summarization prompts
-        cfg.generationPrompt = joinPrompt(tln.cardGenPrompt);
-        cfg.compressionPrompt = joinPrompt(tln.memSummPrompt);
-        if (tln.cardCooldown === -1) {
-            // Leave the card gen cooldown unchanged
-            return;
-        } else if (hasCard && ("entry" in configCard)) {
-            // To alter the card gen cooldown without conflicts, empty the AC config card entry too
-            configCard.entry = "";
-        }
-        // Apply the recommended card creation cooldown for the chosen language
-        cfg.addCardCooldown = tln.cardCooldown;
-        return;
-    })();
-    // Clean the command input for display purposes
-    const command = "{Language: " + capitalize(LoLa.language) + "}";
-    if (isOpening()) {
-        // During the opening input only, leave the surrounding text alone
-        return breakEnd(str.replace(languageMatch[0], command));
-    } else if (hasAutoCards()) {
-        // Postpone AC processes by 3 turns for safety
-        AutoCards().API.postponeEvents(3);
-    }
-    LoLa.change = true;
-    if (isDoSay()) {
-        return command;
-    }
-    // End the Story action with a linebreak
-    str = command + "\n\n";
-    if (!hasPrevAction()) {
-        return str;
-    }
-    // Format the story text with the correct number of leading and trailing newlines
-    const action = getPrevAction();
-    if ((action.type !== "continue") && (action.type !== "story")) {
-        return str;
-    } else if (!action.text.endsWith("\n")) {
-        return "\n\n" + str;
-    } else if (!action.text.endsWith("\n\n")) {
-        return "\n" + str;
-    }
-    return str;
-} LocalizedLanguages();
 
-// Your other library scripts go here
+    // ========================================================================
+    // HOOK: OUTPUT
+    // ========================================================================
+    if (hook === "output") {
+        if (st && !(st._aid_fd && st._aid_fd.redirects && st._aid_fd.redirects[2] === "null")) {
+            const bootKey = `loca-lola@${LOCA_LOLA_VERSION}:${LOCA_LOLA_GIT_HASH}`;
+            st._aid_boot_toasts ??= {};
+            if (!st._aid_boot_toasts[bootKey]) {
+                st._aid_boot_toasts[bootKey] = true;
+                const bootMsg = `loca-lola v${LOCA_LOLA_VERSION}${LOCA_LOLA_GIT_HASH !== "dev" ? ` (${LOCA_LOLA_GIT_HASH})` : ""} loaded`;
+                if (Stdio && typeof Stdio.emitToast === "function") {
+                    Stdio.emitToast(bootMsg, env);
+                }
+            }
+        }
+
+        const fdSnapshot = st && st._aid_fd && st._aid_fd.ownerMod === MOD_ID
+            ? { allowAiTurn: Boolean(st._aid_fd.allowAiTurn), redirects: Object.assign({}, st._aid_fd.redirects) }
+            : null;
+        if (Stdio && typeof Stdio.flushModuleOutput === "function") {
+            const outRes = Stdio.flushModuleOutput(MOD_ID, workText, env);
+            if (outRes && outRes.handled) {
+                if (fdSnapshot && !fdSnapshot.allowAiTurn && (fdSnapshot.redirects[1] === "action" || fdSnapshot.redirects[1] === "default") && String(outRes.text || "").trim()) {
+                    return `${String(outRes.text).trim()}\n`;
+                }
+                if (fdSnapshot && !fdSnapshot.allowAiTurn && fdSnapshot.redirects[1] !== "action" && fdSnapshot.redirects[1] !== "default" && outRes.text === "\u200B") {
+                    return typeof workText === "string" && workText.trim() ? workText : " ";
+                }
+                return outRes.text;
+            }
+        }
+        if (st && st._loca_lola_cmd_out) {
+            const out = st._loca_lola_cmd_out;
+            delete st._loca_lola_cmd_out;
+            return `${out.trim()}\n`;
+        }
+
+        if ((cscp && typeof cscp.isForeignCommand === "function" && cscp.isForeignCommand(myUid, MOD_ID))
+            || (cscp && typeof cscp.isForeignTask === "function" && cscp.isForeignTask(myUid, MOD_ID))) {
+            return workText;
+        }
+
+        if (!LoLa.enabled) return workText;
+
+        if (workText.includes("<|im_start|>")) {
+            workText = workText
+                .replace(/\s*<\|im_start\|>\S*(?:\s+|$)/g, " ")
+                .replace(/\s*\S+\s*$/, " ");
+        }
+        if (LoLa.change && !isOpening()) {
+            const tln = translations[LoLa.language] || translations[en];
+            LoLa.change = false;
+            return "## " + tln.opening[0] + "\n";
+        }
+        if (isOpening() && hist.length === 1 && workText.length > 0) {
+            const trimmedLead = workText.trimStart();
+            if (trimmedLead.length > 0) {
+                workText = trimmedLead.charAt(0).toUpperCase() + trimmedLead.slice(1);
+            }
+        }
+        return workText;
+    }
+
+    return workText;
+}
+
+if (typeof globalThis !== "undefined") {
+    globalThis.stop ??= false;
+    globalThis.LocaLoLa = LocaLoLa;
+    globalThis.LocalizedLanguages = LocaLoLa;
+    try {
+        const _llm = {
+            name: "loca-lola",
+            version: LOCA_LOLA_VERSION,
+            gitHash: LOCA_LOLA_GIT_HASH,
+            buildTime: LOCA_LOLA_BUILD_TIME,
+            author: "Randy Viosca (@Random_Variable) & LewdLeah",
+            description: "Multilingual story localization, context directives, and Optimized Context language bridge",
+            prefix: "/lola",
+            aliases: ["/localized-languages"],
+            configCards: ["Loca-LoLa", "Localized Languages"],
+            helpSummary: "Multilingual localization & locale broadcast (/lola <lang>, /lola -i)",
+            help: () => LOLA_HELP_TEXT,
+            diag: () => `Loca-LoLa Ver.${LOCA_LOLA_VERSION} (${LOCA_LOLA_GIT_HASH})`
+        };
+        (globalThis.AID_MODULES ??= {})["loca-lola"] = _llm;
+        if (typeof state !== "undefined" && state && typeof state === "object") {
+            (state._aid_modules ??= {})["loca-lola"] = {
+                name: _llm.name,
+                version: _llm.version,
+                gitHash: _llm.gitHash,
+                buildTime: _llm.buildTime,
+                author: _llm.author,
+                description: _llm.description,
+                prefix: _llm.prefix,
+                aliases: _llm.aliases,
+                configCards: _llm.configCards,
+                helpSummary: _llm.helpSummary
+            };
+        }
+        if (typeof globalThis.AID?.register === "function") {
+            globalThis.AID.register(_llm);
+        }
+    } catch (_) {}
+}
+LocaLoLa();

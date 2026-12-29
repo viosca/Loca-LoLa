@@ -1,0 +1,21 @@
+{
+  "name": "loca-lola",
+  "version": "1.1.0",
+  "description": "Loca-LoLa: Modular Multilingual Localization for AI Dungeon (CSCP v1.2, Optimized Context, AIDDict Locale Broadcast, Fork of LewdLeah's Localized Languages)",
+  "main": "src/library.js",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node scripts/build.js && node test/test_loca_lola.js"
+  },
+  "keywords": [
+    "ai-dungeon",
+    "localization",
+    "multilingual",
+    "lola",
+    "cscp",
+    "aid-modules",
+    "optimized-context"
+  ],
+  "author": "Randy Viosca (@Random_Variable) & LewdLeah",
+  "license": "MIT"
+}
