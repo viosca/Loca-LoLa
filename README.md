@@ -10,10 +10,25 @@ Modularized for the Entity Ecosystem (`AID-Modules` / `Entity-Cards` / `Inner-En
 * **`/lola` CLI + `AIDStdio` (`FD 0-4` Redirections):** Use `/lola <language|iso|?>`, `/lola --list [query]`, `/lola --on|--off`, `/lola -i`, `/lola -v`, `/lola -h` (with `>-toast`, `0>null`, etc.) alongside legacy `{Language: <language>}` syntax.
 * **`AIDDict` Locale Broadcasting:** Broadcasts the active ISO 639-1 code (`es`, `de`, `ja`, etc.) via CSCP (`spec.lang`) and `Loca-LoLa [ON]` (`SysConfig`) so `Entity-Cards` and `Inner-Entity` automatically activate matching `type: "SysDict"` locale packs (self-healing back to `en` if paused or removed).
 
-### Recommended Run Order (Script Manager)
-`AID-Modules` (Slot 1) → `Entity-Cards` / `Inner-Entity` *(either order)* → `Loca-LoLa` **(Last)**
+### Installing from the AI Dungeon Script Manager (Recommended)
+Once `Loca-LoLa` is published as a loadable script on AI Dungeon, you can attach it directly to any **Adventure** or **Scenario** without copying code:
+1. Open your Adventure or Scenario settings and go to **Gameplay → Scripts** (or the **Script Manager / Script Loader** menu).
+2. Add **Loca-LoLa** (search for `Loca-LoLa` or paste its script link/ID) and make sure it is toggled **ON**.
+3. **Set Run Order (Top → Bottom):** Place **`Loca-LoLa` last**, below `AID-Modules`, `Entity-Cards`, and `Inner-Entity`:
+   `AID-Modules` (Slot 1) → `Entity-Cards` / `Inner-Entity` *(either order)* → `Loca-LoLa` **(Last)**
 
-Install [`src/library.js`](src/library.js) in **Library**, [`src/input.js`](src/input.js) in **Input**, [`src/context.js`](src/context.js) in **Context**, and [`src/output.js`](src/output.js) in **Output**.
+*(Optional: Add any `type: "SysDict"` locale or genre Story Cards from [`aid-stdio/examples/dict-packs/`](https://github.com/viosca/aid-stdio/tree/feat/dictionary-packs/examples/dict-packs) to localize `EC` & `IE` word lists automatically.)*
+
+<details>
+<summary>Manual Installation (Copy-Paste into Scenario Script Editor Tabs)</summary>
+
+If you are installing `Loca-LoLa` directly into a scenario's script tabs instead of using the Script Manager:
+1. Paste [`src/library.js`](src/library.js) as your entire **Library** tab.
+2. Paste [`src/input.js`](src/input.js) into **Input**.
+3. Paste [`src/context.js`](src/context.js) into **Context**.
+4. Paste [`src/output.js`](src/output.js) into **Output**.
+
+</details>
 
 ---
 
