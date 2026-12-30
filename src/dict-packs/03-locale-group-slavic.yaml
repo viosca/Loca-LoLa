@@ -1,0 +1,67 @@
+title: Dict: Slavic Languages
+id: locale-group-slavic
+version: 1.0.0
+lang: ru,uk,pl,cs,sk,bg,sr,hr
+priority: 15
+mode: merge
+---
+ec.minor_words [ru]:
+  + и
+  + в
+  + на
+  + с
+  + из
+  + от
+  + к
+  + по
+ec.ui [ru]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) загружен"
+  gen_done: "Создана карта \"{title}\"{type} (100%)!"
+  gen_done_generic: "Карта истории создана (100%)!"
+  comp_done: "Память \"{title}\" сжата (100%)!"
+  comp_done_generic: "Память карты сжата (100%)!"
+  ready_next: "[Entity-Cards] {done} Готово к следующему действию."
+  inline_next: ">>> {done} Можно продолжать. <<<"
+  generating_prefix: "Создание \"{title}\"{type}: "
+  compressing_prefix: "Сжатие \"{title}\"{type}: "
+  progress_toast: "[Entity-Cards] {prefix}Прогресс: {percent}% (Продолжить)"
+  progress_inline: ">>> {prefix}нажмите \"продолжить\" ({percent}%) <<<"
+ie.ui [ru]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) загружен"
+  op_thought: "МЫСЛЬ"
+  op_memory: "ПАМЯТЬ"
+  op_goal: "ЦЕЛЬ"
+am.ui [ru]:
+  boot_loaded: "aid-modules v{version}{git} загружен"
+ec.minor_words [uk]:
+  + і
+  + й
+  + та
+  + в
+  + у
+  + на
+  + з
+ec.minor_words [pl]:
+  + i
+  + w
+  + z
+  + do
+  + na
+  + od
+ec.ui [pl]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) załadowano"
+  ready_next: "[Entity-Cards] {done} Gotowe na następny ruch."
+ie.ui [pl]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) załadowano"
+  op_thought: "MYŚL"
+  op_memory: "PAMIĘĆ"
+am.ui [pl]:
+  boot_loaded: "aid-modules v{version}{git} załadowano"
+ec.minor_words [cs,sk,bg,sr,hr]:
+  + a
+  + v
+  + z
+  + na
+  + i
+  + и
+  + в

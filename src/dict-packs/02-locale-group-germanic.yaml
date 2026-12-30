@@ -1,0 +1,76 @@
+title: Dict: Germanic Languages
+id: locale-group-germanic
+version: 1.0.0
+lang: de,nl,sv,no,da,is,af
+priority: 15
+mode: merge
+---
+ec.minor_words [de]:
+  + der
+  + die
+  + das
+  + des
+  + dem
+  + den
+  + und
+  + von
+  + im
+  + in
+  + ein
+  + eine
+ec.ui [de]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) geladen"
+  gen_done: "\"{title}\"{type} erstellt (100%): Karte hinzugefügt!"
+  gen_done_generic: "Story-Karte erstellt (100%)!"
+  comp_done: "Erinnerungen für \"{title}\" komprimiert (100%)!"
+  comp_done_generic: "Kartenerinnerungen komprimiert (100%)!"
+  ready_next: "[Entity-Cards] {done} Bereit für deine nächste Aktion."
+  inline_next: ">>> {done} Du kannst fortfahren (Tun, Sagen, Geschichte). <<<"
+  generating_prefix: "Erstelle \"{title}\"{type}: "
+  compressing_prefix: "Komprimiere \"{title}\"{type}: "
+  progress_toast: "[Entity-Cards] {prefix}Fortschritt: {percent}% (Weiter)"
+  progress_inline: ">>> {prefix}bitte \"weiter\" wählen ({percent}%) <<<"
+ie.ui [de]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) geladen"
+  op_thought: "GEDANKE"
+  op_memory: "ERINNERUNG"
+  op_goal: "ZIEL"
+  op_rename: "UMBENENNEN"
+  op_forget: "VERGESSEN"
+am.ui [de]:
+  boot_loaded: "aid-modules v{version}{git} geladen"
+ie.filler_inputs [de]:
+  + ja
+  + ok
+  + gut
+ec.minor_words [nl]:
+  + de
+  + het
+  + van
+  + en
+  + in
+  + een
+ec.ui [nl]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) geladen"
+  gen_done: "\"{title}\"{type} gemaakt (100%): Kaart toegevoegd!"
+  ready_next: "[Entity-Cards] {done} Klaar voor je volgende actie."
+ie.ui [nl]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) geladen"
+  op_thought: "GEDACHTE"
+  op_memory: "HERINNERING"
+am.ui [nl]:
+  boot_loaded: "aid-modules v{version}{git} geladen"
+ec.minor_words [sv,no,da]:
+  + och
+  + og
+  + av
+  + af
+  + i
+  + en
+  + et
+  + ett
+ec.minor_words [is,af]:
+  + og
+  + en
+  + van
+  + die

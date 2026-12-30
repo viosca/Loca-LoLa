@@ -83,6 +83,58 @@ function loadBundledStdio() {
     ].join("\n");
 }
 
+const DICT_PACKS_DIR = path.join(ROOT_DIR, "src", "dict-packs");
+const EXTERNAL_DICT_PACKS_DIR = path.resolve(ROOT_DIR, "..", "aid-dict-packs", "locales");
+
+function loadEmbeddedLocalePacks() {
+    const hasYaml = (dir) => fs.existsSync(dir) && fs.readdirSync(dir).some(f => f.endsWith(".yaml") || f.endsWith(".yml"));
+    const sourceDir = hasYaml(EXTERNAL_DICT_PACKS_DIR) ? EXTERNAL_DICT_PACKS_DIR : DICT_PACKS_DIR;
+    if (!fs.existsSync(sourceDir)) {
+        throw new Error(`Could not locate dict-packs directory at ${EXTERNAL_DICT_PACKS_DIR} or ${DICT_PACKS_DIR}`);
+    }
+    const files = fs.readdirSync(sourceDir)
+        .filter(f => f.endsWith(".yaml") || f.endsWith(".yml"))
+        .sort();
+    const packs = [];
+    for (const file of files) {
+        const raw = fs.readFileSync(path.join(sourceDir, file), "utf8");
+        const sepIdx = raw.indexOf("\n---");
+        if (sepIdx === -1) {
+            throw new Error(`Missing '---' frontmatter separator in ${file}`);
+        }
+        const header = raw.slice(0, sepIdx).trim();
+        const body = raw.slice(sepIdx + 4).replace(/^\r?\n/, "").trimEnd();
+        const meta = {};
+        const entryMeta = [];
+        for (const line of header.split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith("#")) continue;
+            const colon = trimmed.indexOf(":");
+            if (colon === -1) continue;
+            const key = trimmed.slice(0, colon).trim().toLowerCase();
+            const val = trimmed.slice(colon + 1).trim();
+            meta[key] = val;
+            if (key !== "title") {
+                entryMeta.push(`${key}: ${val}`);
+            }
+        }
+        if (!meta.id || !meta.title) {
+            throw new Error(`Pack ${file} requires 'id' and 'title' in frontmatter`);
+        }
+        packs.push({
+            id: meta.id,
+            title: meta.title,
+            entry: [
+                ...entryMeta,
+                "# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.",
+                "# Custom SysDict packs (priority: 20+) override these entries."
+            ].join("\n"),
+            description: body
+        });
+    }
+    return packs;
+}
+
 function main() {
     console.log("==================================================================");
     console.log("  BUILDING Loca-LoLa Modular Artifact (src/library.js)");
@@ -102,11 +154,16 @@ function main() {
     const getoptSection = loadBundledGetopt();
     const stdioSection = loadBundledStdio();
 
+    const embeddedLocalePacks = loadEmbeddedLocalePacks();
     let coreCode = fs.readFileSync(CORE_PATH, "utf8").trimEnd();
     coreCode = coreCode
         .replace(/var LOCA_LOLA_VERSION = "[^"]*";/, `var LOCA_LOLA_VERSION = "${version}";`)
         .replace(/var LOCA_LOLA_GIT_HASH = "[^"]*";/, `var LOCA_LOLA_GIT_HASH = "${gitHash}";`)
-        .replace(/var LOCA_LOLA_BUILD_TIME = "[^"]*";/, `var LOCA_LOLA_BUILD_TIME = "${timestamp}";`);
+        .replace(/var LOCA_LOLA_BUILD_TIME = "[^"]*";/, `var LOCA_LOLA_BUILD_TIME = "${timestamp}";`)
+        .replace(
+            /\/\* __EMBED_TIER1_LOCALE_PACKS__ \*\/\s*Object\.freeze\(\[\]\)/,
+            `Object.freeze(${JSON.stringify(embeddedLocalePacks)}.map(p => Object.freeze(p)))`
+        );
 
     const banner = [
         "// ============================================================================",

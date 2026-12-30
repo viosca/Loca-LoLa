@@ -100,12 +100,16 @@ let slots = makeSlots();
 runWaterfall(slots, "input", "You open the ancient gate.");
 runWaterfall(slots, "output", "The gate groans open.");
 const seeded = cards.filter(c => c.type === "SysDict");
-assert.strictEqual(seeded.length, 5, `Expected 5 seeded Tier-1 SysDict cards, got ${seeded.length}`);
+const seededLocales = seeded.filter(c => /id:\s*locale-group-/.test(c.entry));
+const seededIeFrames = seeded.filter(c => /id:\s*ie-frames-core/.test(c.entry));
+assert.strictEqual(seededLocales.length, 5, `Expected 5 seeded Tier-1 locale SysDict cards, got ${seededLocales.length}`);
+assert.strictEqual(seededIeFrames.length, 1, `Expected 1 auto-seeded IE Cognitive Frames SysDict card, got ${seededIeFrames.length}`);
+assert.strictEqual(seeded.length, 6, `Expected 6 total auto-seeded SysDict cards (5 locale + 1 IE frames), got ${seeded.length}`);
 for (const c of seeded) {
     assert.strictEqual(c.keys, "", `Card '${c.title}' must have empty keys`);
     assert(/priority:\s*15\b/.test(c.entry), `Card '${c.title}' must have priority 15`);
 }
-console.log("   ✔ 1. Turn-1 waterfall seeded all 5 Tier-1 SysDict cards with empty keys");
+console.log("   ✔ 1. Turn-1 waterfall seeded 5 Tier-1 locale + 1 IE Cognitive Frames SysDict cards with empty keys");
 
 // 2. /lola Spanish -> EC & IE resolve Spanish rules & UI strings, NOT French/German
 sharedInfo.actionCount = 2;

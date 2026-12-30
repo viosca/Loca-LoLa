@@ -1,0 +1,73 @@
+title: Dict: CJK Languages
+id: locale-group-cjk
+version: 1.0.0
+lang: ja,ko,zh
+priority: 15
+mode: merge
+---
+ec.minor_words [ja]:
+  + の
+  + に
+  + は
+  + を
+  + が
+  + と
+  + で
+ec.ui [ja]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) 読み込み完了"
+  gen_done: "\"{title}\"{type} を生成しました (100%)！"
+  gen_done_generic: "ストーリーカードを生成しました (100%)！"
+  comp_done: "\"{title}\" の記憶を圧縮しました (100%)！"
+  comp_done_generic: "カードの記憶を圧縮しました (100%)！"
+  ready_next: "[Entity-Cards] {done} 次の行動ができます。"
+  inline_next: ">>> {done} 次の行動を入力できます。 <<<"
+  generating_prefix: "\"{title}\"{type} を生成中: "
+  compressing_prefix: "\"{title}\"{type} を圧縮中: "
+  progress_toast: "[Entity-Cards] {prefix}進行中: {percent}% (続行)"
+  progress_inline: ">>> {prefix}「続ける」を押してください ({percent}%) <<<"
+ie.ui [ja]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) 読み込み完了"
+  op_thought: "思考"
+  op_memory: "記憶"
+  op_goal: "目標"
+am.ui [ja]:
+  boot_loaded: "aid-modules v{version}{git} 読み込み完了"
+ie.filler_inputs [ja]:
+  + はい
+  + うん
+ec.minor_words [ko]:
+  + 의
+  + 은
+  + 는
+  + 이
+  + 가
+  + 을
+  + 를
+ec.ui [ko]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) 로드됨"
+  gen_done: "\"{title}\"{type} 생성 완료 (100%)!"
+  ready_next: "[Entity-Cards] {done} 다음 행동이 가능합니다."
+  progress_toast: "[Entity-Cards] {prefix}진행률: {percent}% (계속)"
+ie.ui [ko]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) 로드됨"
+  op_thought: "생각"
+  op_memory: "기억"
+am.ui [ko]:
+  boot_loaded: "aid-modules v{version}{git} 로드됨"
+ec.minor_words [zh]:
+  + 的
+  + 了
+  + 和
+  + 在
+  + 是
+ec.ui [zh]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) 已加载"
+  gen_done: "已生成 \"{title}\"{type} (100%)！"
+  ready_next: "[Entity-Cards] {done} 可以继续下一步行动。"
+  progress_toast: "[Entity-Cards] {prefix}进度: {percent}% (继续)"
+ie.ui [zh]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) 已加载"
+  op_thought: "想法"
+  op_memory: "记忆"
+am.ui [zh]:
+  boot_loaded: "aid-modules v{version}{git} 已加载"

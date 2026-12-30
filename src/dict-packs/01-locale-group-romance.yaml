@@ -1,0 +1,154 @@
+title: Dict: Romance Languages
+id: locale-group-romance
+version: 1.0.0
+lang: es,fr,it,pt,ro,ca,gl
+priority: 15
+mode: merge
+---
+ec.minor_words [es]:
+  + de
+  + del
+  + la
+  + el
+  + los
+  + las
+  + y
+  + en
+  + un
+  + una
+ec.ui [es]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) cargado"
+  gen_done: "Generado \"{title}\"{type} (100%): ¡Tarjeta añadida!"
+  gen_done_generic: "¡Tarjeta de historia generada (100%)!"
+  comp_done: "Recuerdos comprimidos para \"{title}\" (100%)!"
+  comp_done_generic: "¡Recuerdos de tarjeta comprimidos (100%)!"
+  ready_next: "[Entity-Cards] {done} Listo para tu siguiente acción."
+  inline_next: ">>> {done} Ya puedes continuar (Hacer, Decir, Historia). <<<"
+  generating_prefix: "Generando \"{title}\"{type}: "
+  compressing_prefix: "Comprimiendo \"{title}\"{type}: "
+  progress_toast: "[Entity-Cards] {prefix}Progreso: {percent}% (Pulsa Continuar)"
+  progress_inline: ">>> {prefix}selecciona \"continuar\" ({percent}%) <<<"
+ie.ui [es]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) cargado"
+  op_thought: "PENSAMIENTO"
+  op_memory: "RECUERDO"
+  op_goal: "META"
+  op_rename: "RENOMBRAR"
+  op_forget: "OLVIDAR"
+am.ui [es]:
+  boot_loaded: "aid-modules v{version}{git} cargado"
+ie.filler_inputs [es]:
+  + vale
+  + sí
+  + si
+  + bueno
+ec.minor_words [fr]:
+  + de
+  + du
+  + des
+  + le
+  + la
+  + les
+  + et
+  + en
+  + un
+  + une
+ec.ui [fr]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) chargé"
+  gen_done: "Généré \"{title}\"{type} (100%) : Carte ajoutée !"
+  gen_done_generic: "Carte d'histoire générée (100%) !"
+  comp_done: "Souvenirs compressés pour \"{title}\" (100%) !"
+  comp_done_generic: "Souvenirs de carte compressés (100%) !"
+  ready_next: "[Entity-Cards] {done} Prêt pour votre prochaine action."
+  inline_next: ">>> {done} Vous pouvez agir (Faire, Dire, Histoire). <<<"
+  generating_prefix: "Génération de \"{title}\"{type} : "
+  compressing_prefix: "Compression de \"{title}\"{type} : "
+  progress_toast: "[Entity-Cards] {prefix}Progression : {percent}% (Continuer)"
+  progress_inline: ">>> {prefix}cliquez sur \"continuer\" ({percent}%) <<<"
+ie.ui [fr]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) chargé"
+  op_thought: "PENSÉE"
+  op_memory: "SOUVENIR"
+  op_goal: "OBJECTIF"
+  op_rename: "RENOMMER"
+  op_forget: "OUBLIER"
+am.ui [fr]:
+  boot_loaded: "aid-modules v{version}{git} chargé"
+ie.filler_inputs [fr]:
+  + oui
+  + bon
+  + d'accord
+ec.minor_words [it]:
+  + di
+  + del
+  + della
+  + il
+  + la
+  + gli
+  + le
+  + e
+  + in
+ec.ui [it]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) caricato"
+  gen_done: "Generata \"{title}\"{type} (100%): Scheda aggiunta!"
+  gen_done_generic: "Scheda storia generata (100%)!"
+  comp_done: "Ricordi compressi per \"{title}\" (100%)!"
+  comp_done_generic: "Ricordi scheda compressi (100%)!"
+  ready_next: "[Entity-Cards] {done} Pronto per la prossima azione."
+  inline_next: ">>> {done} Puoi continuare (Fai, Di', Storia). <<<"
+  generating_prefix: "Generazione di \"{title}\"{type}: "
+  compressing_prefix: "Compressione di \"{title}\"{type}: "
+  progress_toast: "[Entity-Cards] {prefix}Avanzamento: {percent}% (Continua)"
+  progress_inline: ">>> {prefix}seleziona \"continua\" ({percent}%) <<<"
+ie.ui [it]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) caricato"
+  op_thought: "PENSIERO"
+  op_memory: "RICORDO"
+  op_goal: "OBIETTIVO"
+am.ui [it]:
+  boot_loaded: "aid-modules v{version}{git} caricato"
+ec.minor_words [pt]:
+  + de
+  + do
+  + da
+  + dos
+  + das
+  + o
+  + a
+  + os
+  + as
+  + e
+  + em
+ec.ui [pt]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) carregado"
+  gen_done: "Gerado \"{title}\"{type} (100%): Cartão adicionado!"
+  gen_done_generic: "Cartão de história gerado (100%)!"
+  comp_done: "Memórias comprimidas para \"{title}\" (100%)!"
+  comp_done_generic: "Memórias do cartão comprimidas (100%)!"
+  ready_next: "[Entity-Cards] {done} Pronto para sua próxima ação."
+  inline_next: ">>> {done} Você já pode continuar (Fazer, Dizer, História). <<<"
+  generating_prefix: "Gerando \"{title}\"{type}: "
+  compressing_prefix: "Comprimindo \"{title}\"{type}: "
+  progress_toast: "[Entity-Cards] {prefix}Progresso: {percent}% (Continuar)"
+  progress_inline: ">>> {prefix}selecione \"continuar\" ({percent}%) <<<"
+ie.ui [pt]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) carregado"
+  op_thought: "PENSAMENTO"
+  op_memory: "MEMÓRIA"
+  op_goal: "OBJETIVO"
+am.ui [pt]:
+  boot_loaded: "aid-modules v{version}{git} carregado"
+ec.minor_words [ro]:
+  + de
+  + din
+  + la
+  + cu
+  + și
+  + în
+ec.minor_words [ca,gl]:
+  + de
+  + del
+  + la
+  + el
+  + i
+  + en

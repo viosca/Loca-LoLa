@@ -1,0 +1,57 @@
+title: Dict: South & SE Asian Languages
+id: locale-group-south-se-asia
+version: 1.0.0
+lang: hi,bn,vi,th,id,ms,tl
+priority: 15
+mode: merge
+---
+ec.minor_words [hi,bn]:
+  + का
+  + की
+  + के
+  + में
+  + और
+  + এর
+  + ও
+ec.ui [hi]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) लोड हुआ"
+  ready_next: "[Entity-Cards] {done} अगली कार्रवाई के लिए तैयार।"
+ie.ui [hi]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) लोड हुआ"
+  op_thought: "विचार"
+am.ui [hi]:
+  boot_loaded: "aid-modules v{version}{git} लोड हुआ"
+ec.minor_words [vi]:
+  + của
+  + và
+  + trong
+  + là
+  + với
+ec.ui [vi]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) đã tải"
+  ready_next: "[Entity-Cards] {done} Sẵn sàng cho hành động tiếp theo."
+ie.ui [vi]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) đã tải"
+  op_thought: "SUY NGHĨ"
+am.ui [vi]:
+  boot_loaded: "aid-modules v{version}{git} đã tải"
+ec.minor_words [th]:
+  + ของ
+  + และ
+  + ใน
+ec.minor_words [id,ms,tl]:
+  + dan
+  + di
+  + ke
+  + yang
+  + ng
+  + sa
+  + at
+ec.ui [id,ms]:
+  boot_loaded: "[Entity-Cards] Ver.{version} ({git}) dimuat"
+  ready_next: "[Entity-Cards] {done} Siap untuk aksi berikutnya."
+ie.ui [id,ms]:
+  boot_loaded: "[Inner-Entity] {version} ({git}) dimuat"
+  op_thought: "PIKIRAN"
+am.ui [id,ms]:
+  boot_loaded: "aid-modules v{version}{git} dimuat"
