@@ -1182,9 +1182,9 @@ globalThis.loadCSCP = loadCSCP;
 }
 return api;
 });
-var AID_STDIO_VERSION = "1.1.0";
-var AID_STDIO_GIT_HASH = "e341208";
-var AID_STDIO_TIMESTAMP = "2026-12-30 02:06:45 UTC";
+var AID_STDIO_VERSION = "1.2.0";
+var AID_STDIO_GIT_HASH = "f9dac6c";
+var AID_STDIO_TIMESTAMP = "2026-12-30 05:09:57 UTC";
 /**
 * AID-MP — Multiplayer Roster Discovery & Target Resolution for AI Dungeon
 *
@@ -3206,8 +3206,8 @@ wrapContextLore
 * License: MIT
 */
 var LOCA_LOLA_VERSION = "1.1.0";
-var LOCA_LOLA_GIT_HASH = "24a71d8";
-var LOCA_LOLA_BUILD_TIME = "2026-12-30 03:56:40 UTC";
+var LOCA_LOLA_GIT_HASH = "a423743";
+var LOCA_LOLA_BUILD_TIME = "2026-12-30 05:11:32 UTC";
 const LOLA_HELP_TEXT = [
 "==================================================================",
 "  🌐 Loca-LoLa Command Reference",

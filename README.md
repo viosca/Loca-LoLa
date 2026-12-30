@@ -14,6 +14,8 @@ Modularized for the Entity Ecosystem (`AID-Modules` / `Entity-Cards` / `Inner-En
 * **Auto-Seeded Tier-1 Grouped `SysDict` Packs (`priority: 15`) & Custom Conlangs:** On turn 1 (idempotently via `onInput`/`onContext`), `Loca-LoLa` seeds 5 regional `type: "SysDict"` cards (`keys: ""`) covering Romance, Germanic, Slavic, CJK, and South/SE Asian groups—including per-section `[lang]` rules and gameplay `ec.ui`/`ie.ui`/`am.ui` toast translations. Rename any card with `[OFF]` to disable it, run `/lola --packs` to restore missing cards, or create custom `SysDict` cards with `priority: 20+` to override them. Scenario creators can also register fictional languages via a `lola.language` section (`name`, `code`, `directives`, `reminder`), which emits `> Language Code: <code>` on `Loca-LoLa [ON]`.
 * **`AIDDict` Locale Broadcasting:** Broadcasts the active ISO 639-1 (or custom `x-*`) code via CSCP (`spec.lang`) and `Loca-LoLa [ON]` (`SysConfig`) so `Entity-Cards` and `Inner-Entity` automatically activate matching `[lang]` sections inside `type: "SysDict"` Story Cards (self-healing back to `en` if paused or removed).
 
+> 🧭 **How Everything Plays Together:** See the [Entity Ecosystem Guide](https://github.com/viosca/aid-modules/blob/main/docs/ENTITY_ECOSYSTEM_GUIDE.md) for the full 4-slot waterfall, CSCP arbitration, Optimized Context coordination, and `SysDict` priority tiers.
+
 ### Installing from the AI Dungeon Script Manager (Recommended)
 Once `Loca-LoLa` is published as a loadable script on AI Dungeon, you can attach it directly to any **Adventure** or **Scenario** without copying code:
 1. Open your Adventure or Scenario settings and go to **Gameplay → Scripts** (or the **Script Manager / Script Loader** menu).
@@ -23,7 +25,7 @@ Once `Loca-LoLa` is published as a loadable script on AI Dungeon, you can attach
 
    > **Third-Party Script Compatibility:** The Entity Ecosystem is compatible with other waterfall-friendly scripts—such as `@a_yapper`'s **BONDS** and **Neme.sys**—as long as they run **above `Loca-LoLa`** in the middle slots (so they see canonical English context headers before `Loca-LoLa` localizes the prompt).
 
-*(Optional: Add any `type: "SysDict"` locale or genre Story Cards from [`aid-stdio/examples/dict-packs/`](https://github.com/viosca/aid-stdio/tree/feat/dictionary-packs/examples/dict-packs) to localize `EC` & `IE` word lists automatically.)*
+*(Optional: Add any `type: "SysDict"` locale or genre Story Cards from [`aid-stdio/examples/dict-packs/`](https://github.com/viosca/aid-stdio/tree/main/examples/dict-packs) to localize `EC` & `IE` word lists automatically.)*
 
 <details>
 <summary>Manual Installation (Copy-Paste into Scenario Script Editor Tabs)</summary>
