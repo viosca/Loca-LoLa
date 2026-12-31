@@ -74,3 +74,23 @@ ec.minor_words [is,af]:
   + en
   + van
   + die
+common.honorifics [de]:
+  + hr.
+  + fr.
+  + dr.
+  + prof.
+  + herr
+  + frau
+common.honorifics [nl]:
+  + dhr.
+  + mevr.
+  + dr.
+  + prof.
+  + meneer
+  + mevrouw
+common.honorifics [sv,no,da]:
+  + hr.
+  + fru
+  + frk.
+  + dr.
+  + herr
