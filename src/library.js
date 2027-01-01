@@ -3374,8 +3374,8 @@ wrapContextLore
 * License: MIT
 */
 var LOCA_LOLA_VERSION = "1.1.0";
-var LOCA_LOLA_GIT_HASH = "0a11d7b";
-var LOCA_LOLA_BUILD_TIME = "2026-12-30 21:01:17 UTC";
+var LOCA_LOLA_GIT_HASH = "b86710d";
+var LOCA_LOLA_BUILD_TIME = "2027-01-01 09:29:43 UTC";
 const LOLA_HELP_TEXT = [
 "==================================================================",
 "  🌐 Loca-LoLa Command Reference",
@@ -26212,8 +26212,8 @@ const parsed = Getopt.parse(rawRest, {
 "help|h|?": { type: "boolean" },
 "version|v": { type: "boolean" },
 "info|i": { type: "boolean" },
-"on": { type: "boolean" },
-"off": { type: "boolean" },
+"on|enable": { type: "boolean" },
+"off|disable": { type: "boolean" },
 "packs": { type: "boolean" },
 "list|l": { type: "boolean" }
 });
@@ -26226,8 +26226,8 @@ return `/LOLA error -> ${parsed.errors.join("; ")}\nRun '/lola -h' for usage.`;
 if (/^(?:-h|--help|-\?|help)\b/i.test(rawRest)) flags.help = true;
 else if (/^(?:-v|--version|version)\b/i.test(rawRest)) flags.version = true;
 else if (/^(?:-i|--info|info|diag)\b/i.test(rawRest)) flags.info = true;
-else if (/^(?:--on|on)\b/i.test(rawRest)) flags.on = true;
-else if (/^(?:--off|off)\b/i.test(rawRest)) flags.off = true;
+else if (/^(?:--on|on|--enable|enable)\b/i.test(rawRest)) flags.on = true;
+else if (/^(?:--off|off|--disable|disable)\b/i.test(rawRest)) flags.off = true;
 else if (/^--packs\b/i.test(rawRest)) flags.packs = true;
 else if (/^(?:-l|--list)\b/i.test(rawRest)) {
 flags.list = true;

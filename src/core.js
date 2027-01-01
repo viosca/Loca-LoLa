@@ -22944,8 +22944,8 @@ function LocaLoLa(hook, str, inStop) {
                 "help|h|?": { type: "boolean" },
                 "version|v": { type: "boolean" },
                 "info|i": { type: "boolean" },
-                "on": { type: "boolean" },
-                "off": { type: "boolean" },
+                "on|enable": { type: "boolean" },
+                "off|disable": { type: "boolean" },
                 "packs": { type: "boolean" },
                 "list|l": { type: "boolean" }
             });
@@ -22958,8 +22958,8 @@ function LocaLoLa(hook, str, inStop) {
             if (/^(?:-h|--help|-\?|help)\b/i.test(rawRest)) flags.help = true;
             else if (/^(?:-v|--version|version)\b/i.test(rawRest)) flags.version = true;
             else if (/^(?:-i|--info|info|diag)\b/i.test(rawRest)) flags.info = true;
-            else if (/^(?:--on|on)\b/i.test(rawRest)) flags.on = true;
-            else if (/^(?:--off|off)\b/i.test(rawRest)) flags.off = true;
+            else if (/^(?:--on|on|--enable|enable)\b/i.test(rawRest)) flags.on = true;
+            else if (/^(?:--off|off|--disable|disable)\b/i.test(rawRest)) flags.off = true;
             else if (/^--packs\b/i.test(rawRest)) flags.packs = true;
             else if (/^(?:-l|--list)\b/i.test(rawRest)) {
                 flags.list = true;
