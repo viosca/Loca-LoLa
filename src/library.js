@@ -1183,8 +1183,8 @@ globalThis.loadCSCP = loadCSCP;
 return api;
 });
 var AID_STDIO_VERSION = "1.2.0";
-var AID_STDIO_GIT_HASH = "800de29";
-var AID_STDIO_TIMESTAMP = "2026-12-30 21:00:54 UTC";
+var AID_STDIO_GIT_HASH = "cc17338";
+var AID_STDIO_TIMESTAMP = "2027-01-01 11:40:35 UTC";
 /**
 * AID-MP — Multiplayer Roster Discovery & Target Resolution for AI Dungeon
 *
@@ -3116,7 +3116,20 @@ return String(arg);
 }
 function beginModuleInput(modId, rawInput, env = {}) {
 const st = env.state || (typeof state === "object" ? state : null);
-if (st && st._aid_fd) delete st._aid_fd;
+const turnNum = env.info && Number.isInteger(env.info.actionCount) ? env.info.actionCount : -1;
+if (st && st._aid_fd) {
+const sameTurnClaimed = Boolean(
+st._aid_fd.ownerMod &&
+st._aid_fd.ownerMod !== modId &&
+st._aid_fd.flushed &&
+!st._aid_fd.flushed.context &&
+!st._aid_fd.flushed.output &&
+(turnNum < 0 || st._aid_fd.turn === turnNum)
+);
+if (!sameTurnClaimed) {
+delete st._aid_fd;
+}
+}
 const roster = AIDMp ? AIDMp.discoverRoster({ info: env.info, storyCards: env.storyCards }) : { players: [], aliasToCanon: {}, groups: {}, isMultiplayer: false };
 const cscp = env.cscp || (typeof globalThis !== "undefined" ? globalThis.AID_CSCP : null);
 const shellTurn = cscp && typeof cscp.getShellTurn === "function" ? cscp.getShellTurn() : null;
@@ -3374,8 +3387,8 @@ wrapContextLore
 * License: MIT
 */
 var LOCA_LOLA_VERSION = "1.1.0";
-var LOCA_LOLA_GIT_HASH = "b86710d";
-var LOCA_LOLA_BUILD_TIME = "2027-01-01 09:29:43 UTC";
+var LOCA_LOLA_GIT_HASH = "03e6370";
+var LOCA_LOLA_BUILD_TIME = "2027-01-01 11:44:01 UTC";
 const LOLA_HELP_TEXT = [
 "==================================================================",
 "  🌐 Loca-LoLa Command Reference",
