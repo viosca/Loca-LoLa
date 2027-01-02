@@ -1182,9 +1182,9 @@ globalThis.loadCSCP = loadCSCP;
 }
 return api;
 });
-var AID_STDIO_VERSION = "1.2.1";
-var AID_STDIO_GIT_HASH = "24b60d8";
-var AID_STDIO_TIMESTAMP = "2027-01-02 04:27:19 UTC";
+var AID_STDIO_VERSION = "1.3.0";
+var AID_STDIO_GIT_HASH = "59a15c3";
+var AID_STDIO_TIMESTAMP = "2027-01-02 07:07:12 UTC";
 /**
 * AID-MP — Multiplayer Roster Discovery & Target Resolution for AI Dungeon
 *
@@ -3359,6 +3359,130 @@ loreSlice = loreSlice.slice(0, idx) + wrapped + loreSlice.slice(idx + item.entry
 }
 return loreSlice + tailSlice;
 }
+const ALIAS_NAME_RX = /^[a-z][a-z0-9_-]{0,23}$/i;
+function _escapeAliasRx(s) {
+return String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function _getAliasStore(env = {}) {
+const st = env.state || (typeof state === "object" ? state : null);
+if (!st || typeof st !== "object") return null;
+if (!st._aid_aliases || typeof st._aid_aliases !== "object") {
+st._aid_aliases = {};
+}
+return st._aid_aliases;
+}
+function _normalizeAliasList(list, canonicalPrefix) {
+const canon = String(canonicalPrefix || "").trim().toLowerCase();
+const out = [];
+for (const raw of (Array.isArray(list) ? list : [])) {
+const norm = String(raw || "").trim().toLowerCase();
+if (!norm) continue;
+const prefixed = norm.startsWith("/") ? norm : "/" + norm;
+if (prefixed !== canon && !out.includes(prefixed)) {
+out.push(prefixed);
+}
+}
+return out;
+}
+const alias = {
+ALIAS_NAME_RX,
+getActiveAliases(modId, canonicalPrefix, defaultAliases = [], env = {}) {
+const store = _getAliasStore(env);
+const raw = store && Array.isArray(store[modId]) && store[modId].length > 0
+? store[modId]
+: defaultAliases;
+const list = _normalizeAliasList(raw, canonicalPrefix);
+return list.length > 0 ? list : _normalizeAliasList(defaultAliases, canonicalPrefix);
+},
+getTriggers(modId, canonicalPrefix, defaultAliases = [], env = {}) {
+const canon = String(canonicalPrefix || "").trim().toLowerCase();
+const active = alias.getActiveAliases(modId, canon, defaultAliases, env);
+return [canon, ...active]
+.filter(Boolean)
+.sort((a, b) => b.length - a.length);
+},
+buildMatcher(modId, canonicalPrefix, defaultAliases = [], env = {}, opts = {}) {
+const triggers = alias.getTriggers(modId, canonicalPrefix, defaultAliases, env);
+const names = triggers.map(t => _escapeAliasRx(t.replace(/^\//, ""))).filter(Boolean);
+if (Array.isArray(opts.extraPatterns)) {
+for (const p of opts.extraPatterns) {
+if (p) names.push(String(p));
+}
+}
+return new RegExp(`^\\/(?:${names.join("|")})(?=\\s|$)`, "i");
+},
+findOwner(modId, aliasPrefixed, env = {}) {
+const target = String(aliasPrefixed || "").trim().toLowerCase();
+const st = env.state || (typeof state === "object" ? state : null);
+const checkRegistry = (reg) => {
+if (!reg || typeof reg !== "object") return null;
+for (const [name, entry] of Object.entries(reg)) {
+if (!entry || typeof entry !== "object") continue;
+if (String(name).toLowerCase() === String(modId).toLowerCase()) continue;
+const prefix = entry.prefix ? String(entry.prefix).trim().toLowerCase() : "";
+if (prefix && prefix === target) return name;
+const list = Array.isArray(entry.aliases) ? entry.aliases : [];
+if (list.some(a => String(a || "").trim().toLowerCase() === target)) return name;
+const cmds = Array.isArray(entry.commands) ? entry.commands : [];
+if (cmds.some(c => String(c || "").trim().toLowerCase() === target)) return name;
+}
+return null;
+};
+const store = st && st._aid_aliases && typeof st._aid_aliases === "object" ? st._aid_aliases : null;
+if (store) {
+for (const [name, list] of Object.entries(store)) {
+if (String(name).toLowerCase() === String(modId).toLowerCase()) continue;
+if (Array.isArray(list) && list.some(a => String(a || "").trim().toLowerCase() === target)) return name;
+}
+}
+return (st && checkRegistry(st._aid_modules))
+|| (typeof globalThis !== "undefined" && checkRegistry(globalThis.AID_MODULES))
+|| null;
+},
+applyAliasCommand(opts = {}) {
+const {
+modId,
+tag = String(modId || "MOD").toUpperCase(),
+canonicalPrefix,
+defaultAliases = [],
+rawAlias,
+env = {},
+onSync
+} = opts;
+const canon = String(canonicalPrefix || "").trim().toLowerCase();
+const defaults = _normalizeAliasList(defaultAliases, canon);
+const cleaned = String(rawAlias || "").trim().replace(/^\//, "").toLowerCase();
+if (!cleaned) {
+const active = alias.getActiveAliases(modId, canon, defaults, env);
+return `/${tag} alias -> Canonical: ${canon} | Active alias(es): ${active.join(", ") || "(none)"}`;
+}
+const store = _getAliasStore(env);
+if (cleaned === "reset" || cleaned === "default") {
+if (store) store[modId] = defaults.slice();
+if (typeof onSync === "function") onSync(defaults.slice());
+return `/${tag} alias -> Reset aliases to default: ${defaults.join(", ")} (canonical: ${canon}).`;
+}
+if (!ALIAS_NAME_RX.test(cleaned)) {
+return `/${tag} error -> Invalid alias "/${cleaned}". Use 1-24 chars: letters, digits, '-' or '_', starting with a letter.`;
+}
+const nextPrefixed = "/" + cleaned;
+if (nextPrefixed === canon) {
+return `/${tag} alias -> ${canon} is already the canonical command.`;
+}
+const owner = alias.findOwner(modId, nextPrefixed, env);
+if (owner) {
+return `/${tag} error -> Alias "${nextPrefixed}" is already claimed by "${owner}". Pick another alias.`;
+}
+if (store) store[modId] = [nextPrefixed];
+if (typeof onSync === "function") onSync([nextPrefixed]);
+const amPresent = Boolean(
+typeof globalThis !== "undefined" &&
+globalThis.AID &&
+typeof globalThis.AID.register === "function"
+);
+return `/${tag} alias -> Active alias set to ${nextPrefixed} (canonical: ${canon}; AM synced: ${amPresent ? "Yes" : "No — standalone mode"}).`;
+}
+};
 return {
 cleanPlayerName,
 unwrapCommandInputWithActor,
@@ -3372,7 +3496,8 @@ beginModuleInput,
 commitModuleCommand,
 flushModuleContext,
 flushModuleOutput,
-wrapContextLore
+wrapContextLore,
+alias
 };
 });
 /**
@@ -3386,19 +3511,20 @@ wrapContextLore
 *
 * License: MIT
 */
-var LOCA_LOLA_VERSION = "1.1.1";
-var LOCA_LOLA_GIT_HASH = "8166edf";
-var LOCA_LOLA_BUILD_TIME = "2027-01-02 04:28:41 UTC";
+var LOCA_LOLA_VERSION = "1.2.0";
+var LOCA_LOLA_GIT_HASH = "1a4c3f3";
+var LOCA_LOLA_BUILD_TIME = "2027-01-02 07:10:19 UTC";
 const LOLA_HELP_TEXT = [
 "==================================================================",
 "  🌐 Loca-LoLa Command Reference",
 "==================================================================",
-"Usage: /lola [<language|iso-code>] [options]",
-"Aliases: /localized-languages",
+"Usage: /loca-lola [<language|iso-code>] [options]",
+"Aliases: /lola, /ll, /localized-languages",
 "Legacy Syntax: {Language: <language>} (in Opening or Do/Say/Story)",
 "Options:",
 "  <language>        Switch active story language (name, endonym, ISO code, or '?' for random)",
 "  --on / --off      Enable or pause Loca-LoLa localization",
+"  --alias <n|reset> Set runtime short alias (canonical /loca-lola stays active)",
 "  -l, --list [q]    List supported languages (optionally filtered by query)",
 "  --packs           Re-seed any missing Tier-1 SysDict locale packs",
 "  -i, --info        Show active language, ISO code, cache mode, and linked modules",
@@ -26176,9 +26302,18 @@ return tln.iso639set1 || "en";
 const cscp = loadCSCP();
 let myUid = null;
 let isYielded = false;
+const LOLA_CANONICAL = "/loca-lola";
+const LOLA_DEFAULT_ALIASES = ["/lola", "/ll", "/localized-languages"];
+const getLolaAliases = () => (Stdio && Stdio.alias && typeof Stdio.alias.getActiveAliases === "function")
+? Stdio.alias.getActiveAliases(MOD_ID, LOLA_CANONICAL, LOLA_DEFAULT_ALIASES, { state: st, info: inf, storyCards: cards, cscp })
+: LOLA_DEFAULT_ALIASES.slice();
+const buildLolaMatcher = () => (Stdio && Stdio.alias && typeof Stdio.alias.buildMatcher === "function")
+? Stdio.alias.buildMatcher(MOD_ID, LOLA_CANONICAL, LOLA_DEFAULT_ALIASES, { state: st, info: inf, storyCards: cards, cscp }, { extraPatterns: ["localola"] })
+: /^\/(?:loca-?lola|lola|ll|localized-languages)(?=\s|$)/i;
 const announceToCSCP = (phaseName) => {
 if (!cscp || typeof cscp.announce !== "function") return null;
 const iso = getActiveIso();
+const activeAliases = getLolaAliases();
 const res = cscp.announce({
 name: MOD_ID,
 version: LOCA_LOLA_VERSION,
@@ -26187,17 +26322,20 @@ buildTime: LOCA_LOLA_BUILD_TIME,
 buildType: "modular",
 provides: ["localization"],
 lang: iso,
-prefix: "/lola",
-aliases: ["/localized-languages"],
-commands: ["/lola", "/localized-languages"],
+prefix: LOLA_CANONICAL,
+aliases: activeAliases,
+commands: [LOLA_CANONICAL, ...activeAliases],
 configCards: [CONFIG_BASE_TITLE, LEGACY_CARD_TITLE],
 description: "Multilingual story localization, context directives, and Optimized Context language bridge",
-helpSummary: "Multilingual localization & locale broadcast (/lola <lang>, /lola -i)",
+helpSummary: "Multilingual localization & locale broadcast (/loca-lola <lang>, /lola -i)",
 diagText: `Loca-LoLa v${LOCA_LOLA_VERSION} [${LoLa.enabled ? `${LoLa.language}:${iso}` : "OFF"}]`
 }, { phase: phaseName, createCard: false });
 if (res) {
 myUid = res.slotUid || myUid;
 isYielded = Array.isArray(res.yielded) && res.yielded.includes("localization");
+}
+if (st && st._aid_modules && st._aid_modules[MOD_ID]) {
+st._aid_modules[MOD_ID].aliases = activeAliases.slice();
 }
 return res;
 };
@@ -26212,14 +26350,17 @@ Dict.setActiveLang(getActiveIso());
 announceToCSCP(hook);
 const env = { state: st, info: inf, storyCards: cards, cscp };
 const handleSlashCommand = (cleanCmd) => {
+const lolaMatcher = buildLolaMatcher();
 const rawRest = cleanCmd
-.replace(/^\/(?:loca-?lola|lola|localized-languages)\b\s*/i, "")
+.replace(lolaMatcher, "")
 .replace(/(^|\s)--?you(?=\s|$)/gi, "$1-i")
 .trim();
-let flags = { help: false, version: false, info: false, on: false, off: false, list: false, packs: false };
+let flags = { help: false, version: false, info: false, on: false, off: false, list: false, packs: false, alias: undefined };
 let targetArg = "";
 if (/^\?+$/.test(rawRest)) {
 targetArg = rawRest;
+} else if (/^--alias(?:\s*$|\s+|=)/i.test(rawRest)) {
+flags.alias = rawRest.replace(/^--alias(?:\s+|=)?/i, "").trim();
 } else if (Getopt && typeof Getopt.parse === "function") {
 const parsed = Getopt.parse(rawRest, {
 "help|h|?": { type: "boolean" },
@@ -26228,11 +26369,12 @@ const parsed = Getopt.parse(rawRest, {
 "on|enable": { type: "boolean" },
 "off|disable": { type: "boolean" },
 "packs": { type: "boolean" },
+"alias": { type: "string" },
 "list|l": { type: "boolean" }
 });
 flags = Object.assign(flags, parsed.flags || {});
 targetArg = (parsed.operands || []).join(" ").trim();
-if (Array.isArray(parsed.errors) && parsed.errors.length > 0 && !flags.help && !flags.info && !flags.version && !flags.packs && !targetArg) {
+if (Array.isArray(parsed.errors) && parsed.errors.length > 0 && !flags.help && !flags.info && !flags.version && !flags.packs && flags.alias === undefined && !targetArg) {
 return `/LOLA error -> ${parsed.errors.join("; ")}\nRun '/lola -h' for usage.`;
 }
 } else {
@@ -26251,6 +26393,20 @@ targetArg = rawRest;
 }
 if (flags.help) {
 return getLolaHelp();
+}
+if (flags.alias !== undefined && flags.alias !== null) {
+if (Stdio && Stdio.alias && typeof Stdio.alias.applyAliasCommand === "function") {
+return Stdio.alias.applyAliasCommand({
+modId: MOD_ID,
+tag: "LOLA",
+canonicalPrefix: LOLA_CANONICAL,
+defaultAliases: LOLA_DEFAULT_ALIASES,
+rawAlias: flags.alias,
+env,
+onSync: () => announceToCSCP(hook)
+});
+}
+return "/LOLA error -> AIDStdio.alias helper unavailable.";
 }
 if (flags.packs) {
 const added = ensureLocalePacksSeeded(true);
@@ -26349,18 +26505,21 @@ const turnCtx = Stdio && typeof Stdio.beginModuleInput === "function"
 ? Stdio.beginModuleInput(MOD_ID, workText, env)
 : null;
 let cleanCmd = turnCtx ? turnCtx.cleanCommand : String(workText || "").trim();
-if (/^\/(?:loca-?lola|lola|localized-languages)$/i.test(cleanCmd)
-&& /^\/(?:loca-?lola|lola|localized-languages)\s+\?+/i.test(String(workText || "").replace(/^>\s*You\s+(?:say\s+)?["“]?/i, "").trim())) {
+const lolaMatch = buildLolaMatcher();
+const lolaBare = new RegExp(lolaMatch.source.replace(/\(\?=\\s\|\$\)$/, "$"), "i");
+if (lolaBare.test(cleanCmd)
+&& /^\/[a-z][a-z0-9_-]*\s+\?+/i.test(String(workText || "").replace(/^>\s*You\s+(?:say\s+)?["“]?/i, "").trim())) {
 cleanCmd = `${cleanCmd} ?`;
 }
-if (/^\/(?:loca-?lola|lola|localized-languages)(?:\s|$)/i.test(cleanCmd)) {
+if (lolaMatch.test(cleanCmd)) {
+const matchedLolaPrefix = (cleanCmd.match(lolaMatch) || [LOLA_CANONICAL])[0];
 const reply = handleSlashCommand(cleanCmd);
 if (Stdio && turnCtx && typeof Stdio.commitModuleCommand === "function") {
 return Stdio.commitModuleCommand(MOD_ID, turnCtx, {
 env,
 rawInput: workText,
 stdout: reply,
-prefix: "/lola",
+prefix: matchedLolaPrefix,
 slotUid: myUid || (cscp && typeof cscp.getSlotUid === "function" ? cscp.getSlotUid(MOD_ID) : undefined)
 });
 }

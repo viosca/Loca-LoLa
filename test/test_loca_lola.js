@@ -499,6 +499,34 @@ function runWaterfall(slots, phase, text, stop = false) {
     console.log("   ✔ 6. --disable/--enable aliases, per-lang honorifics isolation & foreign command safety verified");
 }
 
+// =========================================================================
+// TEST 7: Canonical /loca-lola, /ll default alias, and runtime --alias <name|reset>
+// =========================================================================
+{
+    const cards7 = [];
+    const st7 = {};
+    const slot7 = createSlotVM(cards7, { actionCount: 1, maxChars: 8000, useCacheEfficient: false }, [], st7);
+    vm.runInContext(lolaCode, slot7.ctx);
+
+    vm.runInContext(`LocaLoLa("input", "/ll -i")`, slot7.ctx);
+    const llOut = vm.runInContext(`LocaLoLa("output", "")`, slot7.ctx);
+    assert(llOut.includes("Loca-LoLa Diagnostics:"), `Expected /ll -i diagnostics, got: ${llOut}`);
+
+    vm.runInContext(`LocaLoLa("input", "/loca-lola --alias lang")`, slot7.ctx);
+    const setOut = vm.runInContext(`LocaLoLa("output", "")`, slot7.ctx);
+    assert(setOut.includes("Active alias set to /lang"), `Expected /lang confirmation, got: ${setOut}`);
+
+    vm.runInContext(`LocaLoLa("input", "/lang -i")`, slot7.ctx);
+    const langOut = vm.runInContext(`LocaLoLa("output", "")`, slot7.ctx);
+    assert(langOut.includes("Loca-LoLa Diagnostics:"), `Expected /lang -i diagnostics, got: ${langOut}`);
+
+    vm.runInContext(`LocaLoLa("input", "/loca-lola --alias reset")`, slot7.ctx);
+    const rstOut = vm.runInContext(`LocaLoLa("output", "")`, slot7.ctx);
+    assert(rstOut.includes("Reset aliases to default: /lola, /ll, /localized-languages"), `Expected reset confirmation, got: ${rstOut}`);
+
+    console.log("   ✔ 7. Canonical /loca-lola, /ll default alias & runtime --alias <name|reset> verified");
+}
+
 console.log("\n==================================================================");
 console.log("  🎉 ALL LOCA-LOLA & 4-SLOT WATERFALL TESTS PASSED (100% SUCCESS)");
 console.log("==================================================================");

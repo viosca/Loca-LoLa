@@ -9,7 +9,7 @@
  *
  * License: MIT
  */
-var LOCA_LOLA_VERSION = "1.1.1";
+var LOCA_LOLA_VERSION = "1.2.0";
 var LOCA_LOLA_GIT_HASH = "dev";
 var LOCA_LOLA_BUILD_TIME = "dev";
 
@@ -17,12 +17,13 @@ const LOLA_HELP_TEXT = [
     "==================================================================",
     "  🌐 Loca-LoLa Command Reference",
     "==================================================================",
-    "Usage: /lola [<language|iso-code>] [options]",
-    "Aliases: /localized-languages",
+    "Usage: /loca-lola [<language|iso-code>] [options]",
+    "Aliases: /lola, /ll, /localized-languages",
     "Legacy Syntax: {Language: <language>} (in Opening or Do/Say/Story)",
     "Options:",
     "  <language>        Switch active story language (name, endonym, ISO code, or '?' for random)",
     "  --on / --off      Enable or pause Loca-LoLa localization",
+    "  --alias <n|reset> Set runtime short alias (canonical /loca-lola stays active)",
     "  -l, --list [q]    List supported languages (optionally filtered by query)",
     "  --packs           Re-seed any missing Tier-1 SysDict locale packs",
     "  -i, --info        Show active language, ISO code, cache mode, and linked modules",
@@ -22890,9 +22891,19 @@ function LocaLoLa(hook, str, inStop) {
     const cscp = loadCSCP();
     let myUid = null;
     let isYielded = false;
+    const LOLA_CANONICAL = "/loca-lola";
+    const LOLA_DEFAULT_ALIASES = ["/lola", "/ll", "/localized-languages"];
+    const getLolaAliases = () => (Stdio && Stdio.alias && typeof Stdio.alias.getActiveAliases === "function")
+        ? Stdio.alias.getActiveAliases(MOD_ID, LOLA_CANONICAL, LOLA_DEFAULT_ALIASES, { state: st, info: inf, storyCards: cards, cscp })
+        : LOLA_DEFAULT_ALIASES.slice();
+    const buildLolaMatcher = () => (Stdio && Stdio.alias && typeof Stdio.alias.buildMatcher === "function")
+        ? Stdio.alias.buildMatcher(MOD_ID, LOLA_CANONICAL, LOLA_DEFAULT_ALIASES, { state: st, info: inf, storyCards: cards, cscp }, { extraPatterns: ["localola"] })
+        : /^\/(?:loca-?lola|lola|ll|localized-languages)(?=\s|$)/i;
+
     const announceToCSCP = (phaseName) => {
         if (!cscp || typeof cscp.announce !== "function") return null;
         const iso = getActiveIso();
+        const activeAliases = getLolaAliases();
         const res = cscp.announce({
             name: MOD_ID,
             version: LOCA_LOLA_VERSION,
@@ -22901,17 +22912,20 @@ function LocaLoLa(hook, str, inStop) {
             buildType: "modular",
             provides: ["localization"],
             lang: iso,
-            prefix: "/lola",
-            aliases: ["/localized-languages"],
-            commands: ["/lola", "/localized-languages"],
+            prefix: LOLA_CANONICAL,
+            aliases: activeAliases,
+            commands: [LOLA_CANONICAL, ...activeAliases],
             configCards: [CONFIG_BASE_TITLE, LEGACY_CARD_TITLE],
             description: "Multilingual story localization, context directives, and Optimized Context language bridge",
-            helpSummary: "Multilingual localization & locale broadcast (/lola <lang>, /lola -i)",
+            helpSummary: "Multilingual localization & locale broadcast (/loca-lola <lang>, /lola -i)",
             diagText: `Loca-LoLa v${LOCA_LOLA_VERSION} [${LoLa.enabled ? `${LoLa.language}:${iso}` : "OFF"}]`
         }, { phase: phaseName, createCard: false });
         if (res) {
             myUid = res.slotUid || myUid;
             isYielded = Array.isArray(res.yielded) && res.yielded.includes("localization");
+        }
+        if (st && st._aid_modules && st._aid_modules[MOD_ID]) {
+            st._aid_modules[MOD_ID].aliases = activeAliases.slice();
         }
         return res;
     };
@@ -22930,15 +22944,18 @@ function LocaLoLa(hook, str, inStop) {
     const env = { state: st, info: inf, storyCards: cards, cscp };
 
     const handleSlashCommand = (cleanCmd) => {
+        const lolaMatcher = buildLolaMatcher();
         const rawRest = cleanCmd
-            .replace(/^\/(?:loca-?lola|lola|localized-languages)\b\s*/i, "")
+            .replace(lolaMatcher, "")
             .replace(/(^|\s)--?you(?=\s|$)/gi, "$1-i")
             .trim();
-        let flags = { help: false, version: false, info: false, on: false, off: false, list: false, packs: false };
+        let flags = { help: false, version: false, info: false, on: false, off: false, list: false, packs: false, alias: undefined };
         let targetArg = "";
 
         if (/^\?+$/.test(rawRest)) {
             targetArg = rawRest;
+        } else if (/^--alias(?:\s*$|\s+|=)/i.test(rawRest)) {
+            flags.alias = rawRest.replace(/^--alias(?:\s+|=)?/i, "").trim();
         } else if (Getopt && typeof Getopt.parse === "function") {
             const parsed = Getopt.parse(rawRest, {
                 "help|h|?": { type: "boolean" },
@@ -22947,11 +22964,12 @@ function LocaLoLa(hook, str, inStop) {
                 "on|enable": { type: "boolean" },
                 "off|disable": { type: "boolean" },
                 "packs": { type: "boolean" },
+                "alias": { type: "string" },
                 "list|l": { type: "boolean" }
             });
             flags = Object.assign(flags, parsed.flags || {});
             targetArg = (parsed.operands || []).join(" ").trim();
-            if (Array.isArray(parsed.errors) && parsed.errors.length > 0 && !flags.help && !flags.info && !flags.version && !flags.packs && !targetArg) {
+            if (Array.isArray(parsed.errors) && parsed.errors.length > 0 && !flags.help && !flags.info && !flags.version && !flags.packs && flags.alias === undefined && !targetArg) {
                 return `/LOLA error -> ${parsed.errors.join("; ")}\nRun '/lola -h' for usage.`;
             }
         } else {
@@ -22971,6 +22989,20 @@ function LocaLoLa(hook, str, inStop) {
 
         if (flags.help) {
             return getLolaHelp();
+        }
+        if (flags.alias !== undefined && flags.alias !== null) {
+            if (Stdio && Stdio.alias && typeof Stdio.alias.applyAliasCommand === "function") {
+                return Stdio.alias.applyAliasCommand({
+                    modId: MOD_ID,
+                    tag: "LOLA",
+                    canonicalPrefix: LOLA_CANONICAL,
+                    defaultAliases: LOLA_DEFAULT_ALIASES,
+                    rawAlias: flags.alias,
+                    env,
+                    onSync: () => announceToCSCP(hook)
+                });
+            }
+            return "/LOLA error -> AIDStdio.alias helper unavailable.";
         }
         if (flags.packs) {
             const added = ensureLocalePacksSeeded(true);
@@ -23077,19 +23109,22 @@ function LocaLoLa(hook, str, inStop) {
             ? Stdio.beginModuleInput(MOD_ID, workText, env)
             : null;
         let cleanCmd = turnCtx ? turnCtx.cleanCommand : String(workText || "").trim();
-        if (/^\/(?:loca-?lola|lola|localized-languages)$/i.test(cleanCmd)
-            && /^\/(?:loca-?lola|lola|localized-languages)\s+\?+/i.test(String(workText || "").replace(/^>\s*You\s+(?:say\s+)?["“]?/i, "").trim())) {
+        const lolaMatch = buildLolaMatcher();
+        const lolaBare = new RegExp(lolaMatch.source.replace(/\(\?=\\s\|\$\)$/, "$"), "i");
+        if (lolaBare.test(cleanCmd)
+            && /^\/[a-z][a-z0-9_-]*\s+\?+/i.test(String(workText || "").replace(/^>\s*You\s+(?:say\s+)?["“]?/i, "").trim())) {
             cleanCmd = `${cleanCmd} ?`;
         }
 
-        if (/^\/(?:loca-?lola|lola|localized-languages)(?:\s|$)/i.test(cleanCmd)) {
+        if (lolaMatch.test(cleanCmd)) {
+            const matchedLolaPrefix = (cleanCmd.match(lolaMatch) || [LOLA_CANONICAL])[0];
             const reply = handleSlashCommand(cleanCmd);
             if (Stdio && turnCtx && typeof Stdio.commitModuleCommand === "function") {
                 return Stdio.commitModuleCommand(MOD_ID, turnCtx, {
                     env,
                     rawInput: workText,
                     stdout: reply,
-                    prefix: "/lola",
+                    prefix: matchedLolaPrefix,
                     slotUid: myUid || (cscp && typeof cscp.getSlotUid === "function" ? cscp.getSlotUid(MOD_ID) : undefined)
                 });
             }
