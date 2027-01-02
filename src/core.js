@@ -9,7 +9,7 @@
  *
  * License: MIT
  */
-var LOCA_LOLA_VERSION = "1.1.0";
+var LOCA_LOLA_VERSION = "1.1.1";
 var LOCA_LOLA_GIT_HASH = "dev";
 var LOCA_LOLA_BUILD_TIME = "dev";
 

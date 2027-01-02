@@ -1,6 +1,6 @@
 {
   "name": "loca-lola",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Loca-LoLa: Modular Multilingual Localization for AI Dungeon (CSCP v1.2, Optimized Context, AIDDict Locale Broadcast, Fork of LewdLeah's Localized Languages)",
   "main": "src/library.js",
   "scripts": {
