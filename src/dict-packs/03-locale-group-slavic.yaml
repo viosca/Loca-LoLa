@@ -65,3 +65,16 @@ ec.minor_words [cs,sk,bg,sr,hr]:
   + i
   + и
   + в
+common.honorifics [ru,uk]:
+  + г-н
+  + г-жа
+  + д-р
+  + проф.
+  + пан
+  + пані
+common.honorifics [pl,cs,sk]:
+  + pan
+  + pani
+  + paní
+  + dr
+  + prof.

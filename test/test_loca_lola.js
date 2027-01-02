@@ -465,6 +465,40 @@ function runWaterfall(slots, phase, text, stop = false) {
     console.log("   ✔ 5. Tier-1 startup seeding, [OFF] preservation, /lola --packs, conlang hook & help override verified");
 }
 
+// =========================================================================
+// TEST 6: --disable/--enable aliases, per-lang honorifics isolation & foreign command safety
+// =========================================================================
+{
+    const cards6 = [];
+    const st6 = {};
+    const slot6 = createSlotVM(cards6, { actionCount: 1, maxChars: 8000, useCacheEfficient: false }, [], st6);
+    vm.runInContext(lolaCode, slot6.ctx);
+
+    // Switch to Spanish -> verify es honorifics active, de honorifics inactive
+    vm.runInContext(`LocaLoLa("input", "/lola es")`, slot6.ctx);
+    vm.runInContext(`LocaLoLa("context", "Story", false)`, slot6.ctx);
+    vm.runInContext(`LocaLoLa("output", "")`, slot6.ctx);
+    assert(vm.runInContext(`AIDDict.has("common.honorifics", "don")`, slot6.ctx), "Expected Spanish honorific 'don' active in es");
+    assert(!vm.runInContext(`AIDDict.has("common.honorifics", "herr")`, slot6.ctx), "German honorific 'herr' must NOT be active in es");
+
+    // Foreign slash command while in es mode must pass through untouched without translating
+    const foreignIn = vm.runInContext(`LocaLoLa("input", "> You /et list.")`, slot6.ctx);
+    assert.strictEqual(foreignIn, "> You /et list.", "Foreign slash command must pass through LocaLoLa input untouched in es mode");
+
+    // --disable pauses LocaLoLa, --enable resumes it
+    vm.runInContext(`LocaLoLa("input", "/lola --disable")`, slot6.ctx);
+    const disOut = vm.runInContext(`LocaLoLa("output", "")`, slot6.ctx);
+    assert(disOut.includes("[OFF]") || /disabled|paused/i.test(disOut), `Expected disable confirmation, got: ${disOut}`);
+    assert.strictEqual(st6.LocalizedLanguages.enabled, false, "Expected LocaLoLa disabled after --disable");
+
+    vm.runInContext(`LocaLoLa("input", "/lola --enable")`, slot6.ctx);
+    const enOut = vm.runInContext(`LocaLoLa("output", "")`, slot6.ctx);
+    assert(enOut.includes("[ON]") || /enabled|resumed/i.test(enOut), `Expected enable confirmation, got: ${enOut}`);
+    assert.strictEqual(st6.LocalizedLanguages.enabled, true, "Expected LocaLoLa enabled after --enable");
+
+    console.log("   ✔ 6. --disable/--enable aliases, per-lang honorifics isolation & foreign command safety verified");
+}
+
 console.log("\n==================================================================");
 console.log("  🎉 ALL LOCA-LOLA & 4-SLOT WATERFALL TESTS PASSED (100% SUCCESS)");
 console.log("==================================================================");

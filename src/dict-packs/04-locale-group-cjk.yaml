@@ -71,3 +71,23 @@ ie.ui [zh]:
   op_memory: "记忆"
 am.ui [zh]:
   boot_loaded: "aid-modules v{version}{git} 已加载"
+common.honorifics [ja]:
+  + さん
+  + さま
+  + くん
+  + ちゃん
+  + せんせい
+  + 先生
+  + 様
+common.honorifics [ko]:
+  + 씨
+  + 님
+  + 선생님
+  + 박사
+common.honorifics [zh]:
+  + 先生
+  + 女士
+  + 小姐
+  + 博士
+  + 老师
+  + 老師

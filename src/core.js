@@ -9,7 +9,7 @@
  *
  * License: MIT
  */
-var LOCA_LOLA_VERSION = "1.1.0";
+var LOCA_LOLA_VERSION = "1.1.1";
 var LOCA_LOLA_GIT_HASH = "dev";
 var LOCA_LOLA_BUILD_TIME = "dev";
 
@@ -22712,50 +22712,17 @@ function LocaLoLa(hook, str, inStop) {
     const ensureLocalePacksSeeded = (force = false) => {
         if (!Array.isArray(cards)) return 0;
         if (!force && LoLa.packsSeeded) return 0;
-
-        const existingIds = new Set();
-        for (const c of cards) {
-            if (!c || typeof c !== "object") continue;
-            if (String(c.type || "").trim().toLowerCase() !== "sysdict") continue;
-            const entryStr = String(c.entry || "");
-            const idMatch = entryStr.match(/^#?\s*id\s*:\s*(.+)$/im);
-            if (idMatch && idMatch[1]) {
-                existingIds.add(slugifyPackId(idMatch[1]));
-            }
-            const titleSlug = slugifyPackId(c.title || "");
-            if (titleSlug) existingIds.add(titleSlug);
-        }
-
-        const addFn = (typeof addStoryCard === "function")
-            ? addStoryCard
-            : (typeof globalThis.addStoryCard === "function" ? globalThis.addStoryCard : null);
         let added = 0;
-        for (const pack of TIER1_LOCALE_PACKS) {
-            if (existingIds.has(pack.id)) continue;
-            const beforeLen = cards.length;
-            if (addFn) {
-                addFn("", pack.entry, "SysDict", pack.title, pack.description);
+        if (Dict && typeof Dict.seedPacks === "function") {
+            const res = Dict.seedPacks(TIER1_LOCALE_PACKS, { storyCards: cards });
+            added = res.added;
+            if (Array.isArray(LoLa.seededDictPacks)) {
+                for (const id of res.ids) {
+                    if (!LoLa.seededDictPacks.includes(id)) LoLa.seededDictPacks.push(id);
+                }
             }
-            if (cards.length === beforeLen) {
-                cards.push({
-                    title: pack.title,
-                    keys: "",
-                    entry: pack.entry,
-                    type: "SysDict",
-                    description: pack.description
-                });
-            }
-            existingIds.add(pack.id);
-            if (Array.isArray(LoLa.seededDictPacks) && !LoLa.seededDictPacks.includes(pack.id)) {
-                LoLa.seededDictPacks.push(pack.id);
-            }
-            added++;
         }
-
         LoLa.packsSeeded = true;
-        if (added > 0 && Dict && typeof Dict.clearCache === "function") {
-            Dict.clearCache();
-        }
         return added;
     };
 
@@ -22977,8 +22944,8 @@ function LocaLoLa(hook, str, inStop) {
                 "help|h|?": { type: "boolean" },
                 "version|v": { type: "boolean" },
                 "info|i": { type: "boolean" },
-                "on": { type: "boolean" },
-                "off": { type: "boolean" },
+                "on|enable": { type: "boolean" },
+                "off|disable": { type: "boolean" },
                 "packs": { type: "boolean" },
                 "list|l": { type: "boolean" }
             });
@@ -22991,8 +22958,8 @@ function LocaLoLa(hook, str, inStop) {
             if (/^(?:-h|--help|-\?|help)\b/i.test(rawRest)) flags.help = true;
             else if (/^(?:-v|--version|version)\b/i.test(rawRest)) flags.version = true;
             else if (/^(?:-i|--info|info|diag)\b/i.test(rawRest)) flags.info = true;
-            else if (/^(?:--on|on)\b/i.test(rawRest)) flags.on = true;
-            else if (/^(?:--off|off)\b/i.test(rawRest)) flags.off = true;
+            else if (/^(?:--on|on|--enable|enable)\b/i.test(rawRest)) flags.on = true;
+            else if (/^(?:--off|off|--disable|disable)\b/i.test(rawRest)) flags.off = true;
             else if (/^--packs\b/i.test(rawRest)) flags.packs = true;
             else if (/^(?:-l|--list)\b/i.test(rawRest)) {
                 flags.list = true;

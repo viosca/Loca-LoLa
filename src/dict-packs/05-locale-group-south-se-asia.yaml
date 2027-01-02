@@ -55,3 +55,31 @@ ie.ui [id,ms]:
   op_thought: "PIKIRAN"
 am.ui [id,ms]:
   boot_loaded: "aid-modules v{version}{git} dimuat"
+common.honorifics [hi,bn]:
+  + श्री
+  + श्रीमती
+  + जी
+  + डॉ.
+common.honorifics [vi]:
+  + ông
+  + bà
+  + anh
+  + chị
+  + cô
+  + chú
+common.honorifics [th]:
+  + คุณ
+  + นาย
+  + นาง
+  + นางสาว
+  + ดร.
+common.honorifics [id,ms,tl]:
+  + pak
+  + bu
+  + bapak
+  + ibu
+  + encik
+  + puan
+  + g.
+  + gng.
+  + bb.

@@ -1182,9 +1182,9 @@ globalThis.loadCSCP = loadCSCP;
 }
 return api;
 });
-var AID_STDIO_VERSION = "1.2.0";
-var AID_STDIO_GIT_HASH = "f9dac6c";
-var AID_STDIO_TIMESTAMP = "2026-12-30 05:09:57 UTC";
+var AID_STDIO_VERSION = "1.2.1";
+var AID_STDIO_GIT_HASH = "24b60d8";
+var AID_STDIO_TIMESTAMP = "2027-01-02 04:27:19 UTC";
 /**
 * AID-MP — Multiplayer Roster Discovery & Target Resolution for AI Dungeon
 *
@@ -2219,6 +2219,169 @@ rt.resolved.clear();
 rt.cardCache.clear();
 rt.warnings.length = 0;
 }
+function normalizeCardMatchSlug(raw) {
+return String(raw || "")
+.replace(/^Dict(?:\s*Pack)?\s*:\s*/i, "")
+.replace(/\s*\[(?:ON|OFF|Disabled|Active|Inactive)\]\s*$/i, "")
+.trim()
+.toLowerCase()
+.replace(/[^a-z0-9._-]+/g, "-")
+.replace(/^-+|-+$/g, "");
+}
+function toIdSlugSet(idOrAliases) {
+const set = new Set();
+const items = Array.isArray(idOrAliases) ? idOrAliases : [idOrAliases];
+for (const item of items) {
+const s = normalizeCardMatchSlug(item);
+if (s) set.add(s);
+}
+return set;
+}
+function findPackCard(storyCards, idOrAliases) {
+const cards = Array.isArray(storyCards) ? storyCards : getStoryCards({});
+if (!Array.isArray(cards) || cards.length === 0) return null;
+const targets = toIdSlugSet(idOrAliases);
+if (targets.size === 0) return null;
+for (const card of cards) {
+if (!card || typeof card !== "object") continue;
+if (String(card.type || "").trim().toLowerCase() !== "sysdict") continue;
+const entryStr = String(card.entry || "");
+const idMatch = entryStr.match(/^#?\s*id\s*:\s*(.+)$/im);
+if (idMatch && idMatch[1] && targets.has(normalizeCardMatchSlug(idMatch[1]))) {
+return card;
+}
+const titleSlug = normalizeCardMatchSlug(card.title || "");
+if (titleSlug && targets.has(titleSlug)) {
+return card;
+}
+}
+return null;
+}
+function upsertNewPackCard(cards, pack, addFn) {
+const title = String(pack.title || `Dict Pack: ${pack.id} [ON]`).trim();
+const entry = String(pack.entry || "");
+const description = String(pack.description || "");
+const beforeLen = cards.length;
+if (typeof addFn === "function") {
+addFn("", entry, "SysDict", title, description);
+}
+if (cards.length === beforeLen) {
+const created = { title, keys: "", entry, type: "SysDict", description };
+cards.push(created);
+return created;
+}
+return cards[cards.length - 1];
+}
+function seedPacks(packs, opts = {}) {
+const cards = Array.isArray(opts.storyCards) ? opts.storyCards : getStoryCards(opts);
+const list = Array.isArray(packs) ? packs : (packs ? [packs] : []);
+const skipExisting = opts.skipExisting !== false;
+const addFn = typeof opts.addStoryCard === "function"
+? opts.addStoryCard
+: (typeof addStoryCard === "function"
+? addStoryCard
+: (typeof globalThis !== "undefined" && typeof globalThis.addStoryCard === "function" ? globalThis.addStoryCard : null));
+const ids = [];
+let added = 0;
+let skipped = 0;
+if (!Array.isArray(cards)) {
+return { added: 0, skipped: list.length, ids: [] };
+}
+for (const pack of list) {
+if (!pack || typeof pack !== "object") continue;
+const packId = normalizeCardMatchSlug(pack.id || pack.title || "");
+const aliases = [packId, pack.title || ""];
+if (Array.isArray(pack.aliases)) aliases.push(...pack.aliases);
+if (skipExisting && findPackCard(cards, aliases)) {
+skipped++;
+continue;
+}
+upsertNewPackCard(cards, pack, addFn);
+if (packId) ids.push(packId);
+added++;
+}
+if (added > 0) {
+clearCache();
+}
+return { added, skipped, ids };
+}
+function formatToggleTitle(title, enabled) {
+const base = String(title || "Dict Pack")
+.replace(/\s*\[(?:ON|OFF|Disabled|Active|Inactive)\]\s*$/i, "")
+.trim();
+return `${base} [${enabled ? "ON" : "OFF"}]`;
+}
+function setPackEnabled(storyCards, idOrAliases, enabled) {
+const want = Boolean(enabled);
+const card = findPackCard(storyCards, idOrAliases);
+if (!card) {
+return { found: false, changed: false, enabled: want, card: null };
+}
+const curTitle = String(card.title || "").trim();
+const curEnabled = !DISABLED_TITLE_RX.test(curTitle);
+const nextTitle = formatToggleTitle(curTitle, want);
+const changed = curTitle !== nextTitle || curEnabled !== want;
+if (changed) {
+card.title = nextTitle;
+clearCache();
+}
+return { found: true, changed, enabled: want, card };
+}
+function resetPack(storyCards, pack, opts = {}) {
+const cards = Array.isArray(storyCards) ? storyCards : getStoryCards(opts);
+if (!Array.isArray(cards) || !pack || typeof pack !== "object") {
+return { action: "noop", card: null };
+}
+const aliases = [pack.id || "", pack.title || ""];
+if (Array.isArray(pack.aliases)) aliases.push(...pack.aliases);
+const existing = findPackCard(cards, aliases);
+if (existing) {
+existing.title = String(pack.title || formatToggleTitle(existing.title, true)).trim();
+existing.keys = "";
+existing.type = "SysDict";
+existing.entry = String(pack.entry || "");
+existing.description = String(pack.description || "");
+clearCache();
+return { action: "reset", card: existing };
+}
+const addFn = typeof opts.addStoryCard === "function"
+? opts.addStoryCard
+: (typeof addStoryCard === "function"
+? addStoryCard
+: (typeof globalThis !== "undefined" && typeof globalThis.addStoryCard === "function" ? globalThis.addStoryCard : null));
+const created = upsertNewPackCard(cards, pack, addFn);
+clearCache();
+return { action: "seeded", card: created };
+}
+function getCatalogStatus(storyCards, catalog) {
+const cards = Array.isArray(storyCards) ? storyCards : getStoryCards({});
+const list = Array.isArray(catalog) ? catalog : [];
+return list.map(pack => {
+const aliases = [pack.id || "", pack.title || ""];
+if (Array.isArray(pack.aliases)) aliases.push(...pack.aliases);
+const card = findPackCard(cards, aliases);
+const meta = {
+id: normalizeCardMatchSlug(pack.id || pack.title || ""),
+version: "1.0.0",
+lang: pack.lang || "*",
+priority: Number.isFinite(Number(pack.priority)) ? Number(pack.priority) : 50,
+mode: "merge"
+};
+parseMetaLines(String(card ? card.entry : pack.entry || ""), meta);
+let status = "unseeded";
+if (card) {
+status = DISABLED_TITLE_RX.test(String(card.title || "").trim()) ? "off" : "on";
+}
+return {
+id: meta.id,
+title: String(pack.title || (card ? card.title : meta.id)),
+status,
+priority: meta.priority,
+lang: meta.lang,
+card
+};
+});
+}
 return {
 BUILTIN_COMMON_PACKS,
 escapeRegExp,
@@ -2235,7 +2398,12 @@ getRegex,
 listPacks,
 explain,
 getWarnings,
-clearCache
+clearCache,
+findPackCard,
+seedPacks,
+setPackEnabled,
+resetPack,
+getCatalogStatus
 };
 });
 /**
@@ -2948,7 +3116,20 @@ return String(arg);
 }
 function beginModuleInput(modId, rawInput, env = {}) {
 const st = env.state || (typeof state === "object" ? state : null);
-if (st && st._aid_fd) delete st._aid_fd;
+const turnNum = env.info && Number.isInteger(env.info.actionCount) ? env.info.actionCount : -1;
+if (st && st._aid_fd) {
+const sameTurnClaimed = Boolean(
+st._aid_fd.ownerMod &&
+st._aid_fd.ownerMod !== modId &&
+st._aid_fd.flushed &&
+!st._aid_fd.flushed.context &&
+!st._aid_fd.flushed.output &&
+(turnNum < 0 || st._aid_fd.turn === turnNum)
+);
+if (!sameTurnClaimed) {
+delete st._aid_fd;
+}
+}
 const roster = AIDMp ? AIDMp.discoverRoster({ info: env.info, storyCards: env.storyCards }) : { players: [], aliasToCanon: {}, groups: {}, isMultiplayer: false };
 const cscp = env.cscp || (typeof globalThis !== "undefined" ? globalThis.AID_CSCP : null);
 const shellTurn = cscp && typeof cscp.getShellTurn === "function" ? cscp.getShellTurn() : null;
@@ -3205,9 +3386,9 @@ wrapContextLore
 *
 * License: MIT
 */
-var LOCA_LOLA_VERSION = "1.1.0";
-var LOCA_LOLA_GIT_HASH = "a423743";
-var LOCA_LOLA_BUILD_TIME = "2026-12-30 05:11:32 UTC";
+var LOCA_LOLA_VERSION = "1.1.1";
+var LOCA_LOLA_GIT_HASH = "8166edf";
+var LOCA_LOLA_BUILD_TIME = "2027-01-02 04:28:41 UTC";
 const LOLA_HELP_TEXT = [
 "==================================================================",
 "  🌐 Loca-LoLa Command Reference",
@@ -3226,7 +3407,7 @@ const LOLA_HELP_TEXT = [
 "Supports AID-Stdio FD 0-4 redirections (e.g. /lola -i >-toast).",
 "=================================================================="
 ].join("\n");
-const TIER1_LOCALE_PACKS = Object.freeze([{"id":"locale-group-romance","title":"Dict: Romance Languages","entry":"id: locale-group-romance\nversion: 1.0.0\nlang: es,fr,it,pt,ro,ca,gl\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [es]:\n  + de\n  + del\n  + la\n  + el\n  + los\n  + las\n  + y\n  + en\n  + un\n  + una\nec.ui [es]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) cargado\"\n  gen_done: \"Generado \\\"{title}\\\"{type} (100%): ¡Tarjeta añadida!\"\n  gen_done_generic: \"¡Tarjeta de historia generada (100%)!\"\n  comp_done: \"Recuerdos comprimidos para \\\"{title}\\\" (100%)!\"\n  comp_done_generic: \"¡Recuerdos de tarjeta comprimidos (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Listo para tu siguiente acción.\"\n  inline_next: \">>> {done} Ya puedes continuar (Hacer, Decir, Historia). <<<\"\n  generating_prefix: \"Generando \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Comprimiendo \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Progreso: {percent}% (Pulsa Continuar)\"\n  progress_inline: \">>> {prefix}selecciona \\\"continuar\\\" ({percent}%) <<<\"\nie.ui [es]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) cargado\"\n  op_thought: \"PENSAMIENTO\"\n  op_memory: \"RECUERDO\"\n  op_goal: \"META\"\n  op_rename: \"RENOMBRAR\"\n  op_forget: \"OLVIDAR\"\nam.ui [es]:\n  boot_loaded: \"aid-modules v{version}{git} cargado\"\nie.filler_inputs [es]:\n  + vale\n  + sí\n  + si\n  + bueno\nec.minor_words [fr]:\n  + de\n  + du\n  + des\n  + le\n  + la\n  + les\n  + et\n  + en\n  + un\n  + une\nec.ui [fr]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) chargé\"\n  gen_done: \"Généré \\\"{title}\\\"{type} (100%) : Carte ajoutée !\"\n  gen_done_generic: \"Carte d'histoire générée (100%) !\"\n  comp_done: \"Souvenirs compressés pour \\\"{title}\\\" (100%) !\"\n  comp_done_generic: \"Souvenirs de carte compressés (100%) !\"\n  ready_next: \"[Entity-Cards] {done} Prêt pour votre prochaine action.\"\n  inline_next: \">>> {done} Vous pouvez agir (Faire, Dire, Histoire). <<<\"\n  generating_prefix: \"Génération de \\\"{title}\\\"{type} : \"\n  compressing_prefix: \"Compression de \\\"{title}\\\"{type} : \"\n  progress_toast: \"[Entity-Cards] {prefix}Progression : {percent}% (Continuer)\"\n  progress_inline: \">>> {prefix}cliquez sur \\\"continuer\\\" ({percent}%) <<<\"\nie.ui [fr]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) chargé\"\n  op_thought: \"PENSÉE\"\n  op_memory: \"SOUVENIR\"\n  op_goal: \"OBJECTIF\"\n  op_rename: \"RENOMMER\"\n  op_forget: \"OUBLIER\"\nam.ui [fr]:\n  boot_loaded: \"aid-modules v{version}{git} chargé\"\nie.filler_inputs [fr]:\n  + oui\n  + bon\n  + d'accord\nec.minor_words [it]:\n  + di\n  + del\n  + della\n  + il\n  + la\n  + gli\n  + le\n  + e\n  + in\nec.ui [it]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) caricato\"\n  gen_done: \"Generata \\\"{title}\\\"{type} (100%): Scheda aggiunta!\"\n  gen_done_generic: \"Scheda storia generata (100%)!\"\n  comp_done: \"Ricordi compressi per \\\"{title}\\\" (100%)!\"\n  comp_done_generic: \"Ricordi scheda compressi (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Pronto per la prossima azione.\"\n  inline_next: \">>> {done} Puoi continuare (Fai, Di', Storia). <<<\"\n  generating_prefix: \"Generazione di \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Compressione di \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Avanzamento: {percent}% (Continua)\"\n  progress_inline: \">>> {prefix}seleziona \\\"continua\\\" ({percent}%) <<<\"\nie.ui [it]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) caricato\"\n  op_thought: \"PENSIERO\"\n  op_memory: \"RICORDO\"\n  op_goal: \"OBIETTIVO\"\nam.ui [it]:\n  boot_loaded: \"aid-modules v{version}{git} caricato\"\nec.minor_words [pt]:\n  + de\n  + do\n  + da\n  + dos\n  + das\n  + o\n  + a\n  + os\n  + as\n  + e\n  + em\nec.ui [pt]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) carregado\"\n  gen_done: \"Gerado \\\"{title}\\\"{type} (100%): Cartão adicionado!\"\n  gen_done_generic: \"Cartão de história gerado (100%)!\"\n  comp_done: \"Memórias comprimidas para \\\"{title}\\\" (100%)!\"\n  comp_done_generic: \"Memórias do cartão comprimidas (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Pronto para sua próxima ação.\"\n  inline_next: \">>> {done} Você já pode continuar (Fazer, Dizer, História). <<<\"\n  generating_prefix: \"Gerando \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Comprimindo \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Progresso: {percent}% (Continuar)\"\n  progress_inline: \">>> {prefix}selecione \\\"continuar\\\" ({percent}%) <<<\"\nie.ui [pt]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) carregado\"\n  op_thought: \"PENSAMENTO\"\n  op_memory: \"MEMÓRIA\"\n  op_goal: \"OBJETIVO\"\nam.ui [pt]:\n  boot_loaded: \"aid-modules v{version}{git} carregado\"\nec.minor_words [ro]:\n  + de\n  + din\n  + la\n  + cu\n  + și\n  + în\nec.minor_words [ca,gl]:\n  + de\n  + del\n  + la\n  + el\n  + i\n  + en"},{"id":"locale-group-germanic","title":"Dict: Germanic Languages","entry":"id: locale-group-germanic\nversion: 1.0.0\nlang: de,nl,sv,no,da,is,af\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [de]:\n  + der\n  + die\n  + das\n  + des\n  + dem\n  + den\n  + und\n  + von\n  + im\n  + in\n  + ein\n  + eine\nec.ui [de]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) geladen\"\n  gen_done: \"\\\"{title}\\\"{type} erstellt (100%): Karte hinzugefügt!\"\n  gen_done_generic: \"Story-Karte erstellt (100%)!\"\n  comp_done: \"Erinnerungen für \\\"{title}\\\" komprimiert (100%)!\"\n  comp_done_generic: \"Kartenerinnerungen komprimiert (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Bereit für deine nächste Aktion.\"\n  inline_next: \">>> {done} Du kannst fortfahren (Tun, Sagen, Geschichte). <<<\"\n  generating_prefix: \"Erstelle \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Komprimiere \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Fortschritt: {percent}% (Weiter)\"\n  progress_inline: \">>> {prefix}bitte \\\"weiter\\\" wählen ({percent}%) <<<\"\nie.ui [de]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) geladen\"\n  op_thought: \"GEDANKE\"\n  op_memory: \"ERINNERUNG\"\n  op_goal: \"ZIEL\"\n  op_rename: \"UMBENENNEN\"\n  op_forget: \"VERGESSEN\"\nam.ui [de]:\n  boot_loaded: \"aid-modules v{version}{git} geladen\"\nie.filler_inputs [de]:\n  + ja\n  + ok\n  + gut\nec.minor_words [nl]:\n  + de\n  + het\n  + van\n  + en\n  + in\n  + een\nec.ui [nl]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) geladen\"\n  gen_done: \"\\\"{title}\\\"{type} gemaakt (100%): Kaart toegevoegd!\"\n  ready_next: \"[Entity-Cards] {done} Klaar voor je volgende actie.\"\nie.ui [nl]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) geladen\"\n  op_thought: \"GEDACHTE\"\n  op_memory: \"HERINNERING\"\nam.ui [nl]:\n  boot_loaded: \"aid-modules v{version}{git} geladen\"\nec.minor_words [sv,no,da]:\n  + och\n  + og\n  + av\n  + af\n  + i\n  + en\n  + et\n  + ett\nec.minor_words [is,af]:\n  + og\n  + en\n  + van\n  + die"},{"id":"locale-group-slavic","title":"Dict: Slavic Languages","entry":"id: locale-group-slavic\nversion: 1.0.0\nlang: ru,uk,pl,cs,sk,bg,sr,hr\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [ru]:\n  + и\n  + в\n  + на\n  + с\n  + из\n  + от\n  + к\n  + по\nec.ui [ru]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) загружен\"\n  gen_done: \"Создана карта \\\"{title}\\\"{type} (100%)!\"\n  gen_done_generic: \"Карта истории создана (100%)!\"\n  comp_done: \"Память \\\"{title}\\\" сжата (100%)!\"\n  comp_done_generic: \"Память карты сжата (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Готово к следующему действию.\"\n  inline_next: \">>> {done} Можно продолжать. <<<\"\n  generating_prefix: \"Создание \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Сжатие \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Прогресс: {percent}% (Продолжить)\"\n  progress_inline: \">>> {prefix}нажмите \\\"продолжить\\\" ({percent}%) <<<\"\nie.ui [ru]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) загружен\"\n  op_thought: \"МЫСЛЬ\"\n  op_memory: \"ПАМЯТЬ\"\n  op_goal: \"ЦЕЛЬ\"\nam.ui [ru]:\n  boot_loaded: \"aid-modules v{version}{git} загружен\"\nec.minor_words [uk]:\n  + і\n  + й\n  + та\n  + в\n  + у\n  + на\n  + з\nec.minor_words [pl]:\n  + i\n  + w\n  + z\n  + do\n  + na\n  + od\nec.ui [pl]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) załadowano\"\n  ready_next: \"[Entity-Cards] {done} Gotowe na następny ruch.\"\nie.ui [pl]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) załadowano\"\n  op_thought: \"MYŚL\"\n  op_memory: \"PAMIĘĆ\"\nam.ui [pl]:\n  boot_loaded: \"aid-modules v{version}{git} załadowano\"\nec.minor_words [cs,sk,bg,sr,hr]:\n  + a\n  + v\n  + z\n  + na\n  + i\n  + и\n  + в"},{"id":"locale-group-cjk","title":"Dict: CJK Languages","entry":"id: locale-group-cjk\nversion: 1.0.0\nlang: ja,ko,zh\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [ja]:\n  + の\n  + に\n  + は\n  + を\n  + が\n  + と\n  + で\nec.ui [ja]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) 読み込み完了\"\n  gen_done: \"\\\"{title}\\\"{type} を生成しました (100%)！\"\n  gen_done_generic: \"ストーリーカードを生成しました (100%)！\"\n  comp_done: \"\\\"{title}\\\" の記憶を圧縮しました (100%)！\"\n  comp_done_generic: \"カードの記憶を圧縮しました (100%)！\"\n  ready_next: \"[Entity-Cards] {done} 次の行動ができます。\"\n  inline_next: \">>> {done} 次の行動を入力できます。 <<<\"\n  generating_prefix: \"\\\"{title}\\\"{type} を生成中: \"\n  compressing_prefix: \"\\\"{title}\\\"{type} を圧縮中: \"\n  progress_toast: \"[Entity-Cards] {prefix}進行中: {percent}% (続行)\"\n  progress_inline: \">>> {prefix}「続ける」を押してください ({percent}%) <<<\"\nie.ui [ja]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) 読み込み完了\"\n  op_thought: \"思考\"\n  op_memory: \"記憶\"\n  op_goal: \"目標\"\nam.ui [ja]:\n  boot_loaded: \"aid-modules v{version}{git} 読み込み完了\"\nie.filler_inputs [ja]:\n  + はい\n  + うん\nec.minor_words [ko]:\n  + 의\n  + 은\n  + 는\n  + 이\n  + 가\n  + 을\n  + 를\nec.ui [ko]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) 로드됨\"\n  gen_done: \"\\\"{title}\\\"{type} 생성 완료 (100%)!\"\n  ready_next: \"[Entity-Cards] {done} 다음 행동이 가능합니다.\"\n  progress_toast: \"[Entity-Cards] {prefix}진행률: {percent}% (계속)\"\nie.ui [ko]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) 로드됨\"\n  op_thought: \"생각\"\n  op_memory: \"기억\"\nam.ui [ko]:\n  boot_loaded: \"aid-modules v{version}{git} 로드됨\"\nec.minor_words [zh]:\n  + 的\n  + 了\n  + 和\n  + 在\n  + 是\nec.ui [zh]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) 已加载\"\n  gen_done: \"已生成 \\\"{title}\\\"{type} (100%)！\"\n  ready_next: \"[Entity-Cards] {done} 可以继续下一步行动。\"\n  progress_toast: \"[Entity-Cards] {prefix}进度: {percent}% (继续)\"\nie.ui [zh]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) 已加载\"\n  op_thought: \"想法\"\n  op_memory: \"记忆\"\nam.ui [zh]:\n  boot_loaded: \"aid-modules v{version}{git} 已加载\""},{"id":"locale-group-south-se-asia","title":"Dict: South & SE Asian Languages","entry":"id: locale-group-south-se-asia\nversion: 1.0.0\nlang: hi,bn,vi,th,id,ms,tl\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [hi,bn]:\n  + का\n  + की\n  + के\n  + में\n  + और\n  + এর\n  + ও\nec.ui [hi]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) लोड हुआ\"\n  ready_next: \"[Entity-Cards] {done} अगली कार्रवाई के लिए तैयार।\"\nie.ui [hi]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) लोड हुआ\"\n  op_thought: \"विचार\"\nam.ui [hi]:\n  boot_loaded: \"aid-modules v{version}{git} लोड हुआ\"\nec.minor_words [vi]:\n  + của\n  + và\n  + trong\n  + là\n  + với\nec.ui [vi]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) đã tải\"\n  ready_next: \"[Entity-Cards] {done} Sẵn sàng cho hành động tiếp theo.\"\nie.ui [vi]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) đã tải\"\n  op_thought: \"SUY NGHĨ\"\nam.ui [vi]:\n  boot_loaded: \"aid-modules v{version}{git} đã tải\"\nec.minor_words [th]:\n  + ของ\n  + และ\n  + ใน\nec.minor_words [id,ms,tl]:\n  + dan\n  + di\n  + ke\n  + yang\n  + ng\n  + sa\n  + at\nec.ui [id,ms]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) dimuat\"\n  ready_next: \"[Entity-Cards] {done} Siap untuk aksi berikutnya.\"\nie.ui [id,ms]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) dimuat\"\n  op_thought: \"PIKIRAN\"\nam.ui [id,ms]:\n  boot_loaded: \"aid-modules v{version}{git} dimuat\""}].map(p => Object.freeze(p)));
+const TIER1_LOCALE_PACKS = Object.freeze([{"id":"locale-group-romance","title":"Dict: Romance Languages","entry":"id: locale-group-romance\nversion: 1.0.0\nlang: es,fr,it,pt,ro,ca,gl\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [es]:\n  + de\n  + del\n  + la\n  + el\n  + los\n  + las\n  + y\n  + en\n  + un\n  + una\nec.ui [es]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) cargado\"\n  gen_done: \"Generado \\\"{title}\\\"{type} (100%): ¡Tarjeta añadida!\"\n  gen_done_generic: \"¡Tarjeta de historia generada (100%)!\"\n  comp_done: \"Recuerdos comprimidos para \\\"{title}\\\" (100%)!\"\n  comp_done_generic: \"¡Recuerdos de tarjeta comprimidos (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Listo para tu siguiente acción.\"\n  inline_next: \">>> {done} Ya puedes continuar (Hacer, Decir, Historia). <<<\"\n  generating_prefix: \"Generando \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Comprimiendo \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Progreso: {percent}% (Pulsa Continuar)\"\n  progress_inline: \">>> {prefix}selecciona \\\"continuar\\\" ({percent}%) <<<\"\nie.ui [es]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) cargado\"\n  op_thought: \"PENSAMIENTO\"\n  op_memory: \"RECUERDO\"\n  op_goal: \"META\"\n  op_rename: \"RENOMBRAR\"\n  op_forget: \"OLVIDAR\"\nam.ui [es]:\n  boot_loaded: \"aid-modules v{version}{git} cargado\"\nie.filler_inputs [es]:\n  + vale\n  + sí\n  + si\n  + bueno\nec.minor_words [fr]:\n  + de\n  + du\n  + des\n  + le\n  + la\n  + les\n  + et\n  + en\n  + un\n  + une\nec.ui [fr]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) chargé\"\n  gen_done: \"Généré \\\"{title}\\\"{type} (100%) : Carte ajoutée !\"\n  gen_done_generic: \"Carte d'histoire générée (100%) !\"\n  comp_done: \"Souvenirs compressés pour \\\"{title}\\\" (100%) !\"\n  comp_done_generic: \"Souvenirs de carte compressés (100%) !\"\n  ready_next: \"[Entity-Cards] {done} Prêt pour votre prochaine action.\"\n  inline_next: \">>> {done} Vous pouvez agir (Faire, Dire, Histoire). <<<\"\n  generating_prefix: \"Génération de \\\"{title}\\\"{type} : \"\n  compressing_prefix: \"Compression de \\\"{title}\\\"{type} : \"\n  progress_toast: \"[Entity-Cards] {prefix}Progression : {percent}% (Continuer)\"\n  progress_inline: \">>> {prefix}cliquez sur \\\"continuer\\\" ({percent}%) <<<\"\nie.ui [fr]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) chargé\"\n  op_thought: \"PENSÉE\"\n  op_memory: \"SOUVENIR\"\n  op_goal: \"OBJECTIF\"\n  op_rename: \"RENOMMER\"\n  op_forget: \"OUBLIER\"\nam.ui [fr]:\n  boot_loaded: \"aid-modules v{version}{git} chargé\"\nie.filler_inputs [fr]:\n  + oui\n  + bon\n  + d'accord\nec.minor_words [it]:\n  + di\n  + del\n  + della\n  + il\n  + la\n  + gli\n  + le\n  + e\n  + in\nec.ui [it]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) caricato\"\n  gen_done: \"Generata \\\"{title}\\\"{type} (100%): Scheda aggiunta!\"\n  gen_done_generic: \"Scheda storia generata (100%)!\"\n  comp_done: \"Ricordi compressi per \\\"{title}\\\" (100%)!\"\n  comp_done_generic: \"Ricordi scheda compressi (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Pronto per la prossima azione.\"\n  inline_next: \">>> {done} Puoi continuare (Fai, Di', Storia). <<<\"\n  generating_prefix: \"Generazione di \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Compressione di \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Avanzamento: {percent}% (Continua)\"\n  progress_inline: \">>> {prefix}seleziona \\\"continua\\\" ({percent}%) <<<\"\nie.ui [it]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) caricato\"\n  op_thought: \"PENSIERO\"\n  op_memory: \"RICORDO\"\n  op_goal: \"OBIETTIVO\"\nam.ui [it]:\n  boot_loaded: \"aid-modules v{version}{git} caricato\"\nec.minor_words [pt]:\n  + de\n  + do\n  + da\n  + dos\n  + das\n  + o\n  + a\n  + os\n  + as\n  + e\n  + em\nec.ui [pt]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) carregado\"\n  gen_done: \"Gerado \\\"{title}\\\"{type} (100%): Cartão adicionado!\"\n  gen_done_generic: \"Cartão de história gerado (100%)!\"\n  comp_done: \"Memórias comprimidas para \\\"{title}\\\" (100%)!\"\n  comp_done_generic: \"Memórias do cartão comprimidas (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Pronto para sua próxima ação.\"\n  inline_next: \">>> {done} Você já pode continuar (Fazer, Dizer, História). <<<\"\n  generating_prefix: \"Gerando \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Comprimindo \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Progresso: {percent}% (Continuar)\"\n  progress_inline: \">>> {prefix}selecione \\\"continuar\\\" ({percent}%) <<<\"\nie.ui [pt]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) carregado\"\n  op_thought: \"PENSAMENTO\"\n  op_memory: \"MEMÓRIA\"\n  op_goal: \"OBJETIVO\"\nam.ui [pt]:\n  boot_loaded: \"aid-modules v{version}{git} carregado\"\nec.minor_words [ro]:\n  + de\n  + din\n  + la\n  + cu\n  + și\n  + în\nec.minor_words [ca,gl]:\n  + de\n  + del\n  + la\n  + el\n  + i\n  + en\ncommon.honorifics [es]:\n  + sr.\n  + sra.\n  + srta.\n  + dr.\n  + dra.\n  + don\n  + doña\ncommon.honorifics [fr]:\n  + m.\n  + mme\n  + mlle\n  + dr\n  + prof.\n  + monsieur\n  + madame\n  + mademoiselle\ncommon.honorifics [it]:\n  + sig.\n  + sig.ra\n  + sig.na\n  + dott.\n  + dott.ssa\n  + prof.\n  + signor\n  + signora\ncommon.honorifics [pt]:\n  + sr.\n  + sra.\n  + srta.\n  + dr.\n  + dra.\n  + dom\n  + dona"},{"id":"locale-group-germanic","title":"Dict: Germanic Languages","entry":"id: locale-group-germanic\nversion: 1.0.0\nlang: de,nl,sv,no,da,is,af\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [de]:\n  + der\n  + die\n  + das\n  + des\n  + dem\n  + den\n  + und\n  + von\n  + im\n  + in\n  + ein\n  + eine\nec.ui [de]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) geladen\"\n  gen_done: \"\\\"{title}\\\"{type} erstellt (100%): Karte hinzugefügt!\"\n  gen_done_generic: \"Story-Karte erstellt (100%)!\"\n  comp_done: \"Erinnerungen für \\\"{title}\\\" komprimiert (100%)!\"\n  comp_done_generic: \"Kartenerinnerungen komprimiert (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Bereit für deine nächste Aktion.\"\n  inline_next: \">>> {done} Du kannst fortfahren (Tun, Sagen, Geschichte). <<<\"\n  generating_prefix: \"Erstelle \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Komprimiere \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Fortschritt: {percent}% (Weiter)\"\n  progress_inline: \">>> {prefix}bitte \\\"weiter\\\" wählen ({percent}%) <<<\"\nie.ui [de]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) geladen\"\n  op_thought: \"GEDANKE\"\n  op_memory: \"ERINNERUNG\"\n  op_goal: \"ZIEL\"\n  op_rename: \"UMBENENNEN\"\n  op_forget: \"VERGESSEN\"\nam.ui [de]:\n  boot_loaded: \"aid-modules v{version}{git} geladen\"\nie.filler_inputs [de]:\n  + ja\n  + ok\n  + gut\nec.minor_words [nl]:\n  + de\n  + het\n  + van\n  + en\n  + in\n  + een\nec.ui [nl]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) geladen\"\n  gen_done: \"\\\"{title}\\\"{type} gemaakt (100%): Kaart toegevoegd!\"\n  ready_next: \"[Entity-Cards] {done} Klaar voor je volgende actie.\"\nie.ui [nl]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) geladen\"\n  op_thought: \"GEDACHTE\"\n  op_memory: \"HERINNERING\"\nam.ui [nl]:\n  boot_loaded: \"aid-modules v{version}{git} geladen\"\nec.minor_words [sv,no,da]:\n  + och\n  + og\n  + av\n  + af\n  + i\n  + en\n  + et\n  + ett\nec.minor_words [is,af]:\n  + og\n  + en\n  + van\n  + die\ncommon.honorifics [de]:\n  + hr.\n  + fr.\n  + dr.\n  + prof.\n  + herr\n  + frau\ncommon.honorifics [nl]:\n  + dhr.\n  + mevr.\n  + dr.\n  + prof.\n  + meneer\n  + mevrouw\ncommon.honorifics [sv,no,da]:\n  + hr.\n  + fru\n  + frk.\n  + dr.\n  + herr"},{"id":"locale-group-slavic","title":"Dict: Slavic Languages","entry":"id: locale-group-slavic\nversion: 1.0.0\nlang: ru,uk,pl,cs,sk,bg,sr,hr\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [ru]:\n  + и\n  + в\n  + на\n  + с\n  + из\n  + от\n  + к\n  + по\nec.ui [ru]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) загружен\"\n  gen_done: \"Создана карта \\\"{title}\\\"{type} (100%)!\"\n  gen_done_generic: \"Карта истории создана (100%)!\"\n  comp_done: \"Память \\\"{title}\\\" сжата (100%)!\"\n  comp_done_generic: \"Память карты сжата (100%)!\"\n  ready_next: \"[Entity-Cards] {done} Готово к следующему действию.\"\n  inline_next: \">>> {done} Можно продолжать. <<<\"\n  generating_prefix: \"Создание \\\"{title}\\\"{type}: \"\n  compressing_prefix: \"Сжатие \\\"{title}\\\"{type}: \"\n  progress_toast: \"[Entity-Cards] {prefix}Прогресс: {percent}% (Продолжить)\"\n  progress_inline: \">>> {prefix}нажмите \\\"продолжить\\\" ({percent}%) <<<\"\nie.ui [ru]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) загружен\"\n  op_thought: \"МЫСЛЬ\"\n  op_memory: \"ПАМЯТЬ\"\n  op_goal: \"ЦЕЛЬ\"\nam.ui [ru]:\n  boot_loaded: \"aid-modules v{version}{git} загружен\"\nec.minor_words [uk]:\n  + і\n  + й\n  + та\n  + в\n  + у\n  + на\n  + з\nec.minor_words [pl]:\n  + i\n  + w\n  + z\n  + do\n  + na\n  + od\nec.ui [pl]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) załadowano\"\n  ready_next: \"[Entity-Cards] {done} Gotowe na następny ruch.\"\nie.ui [pl]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) załadowano\"\n  op_thought: \"MYŚL\"\n  op_memory: \"PAMIĘĆ\"\nam.ui [pl]:\n  boot_loaded: \"aid-modules v{version}{git} załadowano\"\nec.minor_words [cs,sk,bg,sr,hr]:\n  + a\n  + v\n  + z\n  + na\n  + i\n  + и\n  + в\ncommon.honorifics [ru,uk]:\n  + г-н\n  + г-жа\n  + д-р\n  + проф.\n  + пан\n  + пані\ncommon.honorifics [pl,cs,sk]:\n  + pan\n  + pani\n  + paní\n  + dr\n  + prof."},{"id":"locale-group-cjk","title":"Dict: CJK Languages","entry":"id: locale-group-cjk\nversion: 1.0.0\nlang: ja,ko,zh\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [ja]:\n  + の\n  + に\n  + は\n  + を\n  + が\n  + と\n  + で\nec.ui [ja]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) 読み込み完了\"\n  gen_done: \"\\\"{title}\\\"{type} を生成しました (100%)！\"\n  gen_done_generic: \"ストーリーカードを生成しました (100%)！\"\n  comp_done: \"\\\"{title}\\\" の記憶を圧縮しました (100%)！\"\n  comp_done_generic: \"カードの記憶を圧縮しました (100%)！\"\n  ready_next: \"[Entity-Cards] {done} 次の行動ができます。\"\n  inline_next: \">>> {done} 次の行動を入力できます。 <<<\"\n  generating_prefix: \"\\\"{title}\\\"{type} を生成中: \"\n  compressing_prefix: \"\\\"{title}\\\"{type} を圧縮中: \"\n  progress_toast: \"[Entity-Cards] {prefix}進行中: {percent}% (続行)\"\n  progress_inline: \">>> {prefix}「続ける」を押してください ({percent}%) <<<\"\nie.ui [ja]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) 読み込み完了\"\n  op_thought: \"思考\"\n  op_memory: \"記憶\"\n  op_goal: \"目標\"\nam.ui [ja]:\n  boot_loaded: \"aid-modules v{version}{git} 読み込み完了\"\nie.filler_inputs [ja]:\n  + はい\n  + うん\nec.minor_words [ko]:\n  + 의\n  + 은\n  + 는\n  + 이\n  + 가\n  + 을\n  + 를\nec.ui [ko]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) 로드됨\"\n  gen_done: \"\\\"{title}\\\"{type} 생성 완료 (100%)!\"\n  ready_next: \"[Entity-Cards] {done} 다음 행동이 가능합니다.\"\n  progress_toast: \"[Entity-Cards] {prefix}진행률: {percent}% (계속)\"\nie.ui [ko]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) 로드됨\"\n  op_thought: \"생각\"\n  op_memory: \"기억\"\nam.ui [ko]:\n  boot_loaded: \"aid-modules v{version}{git} 로드됨\"\nec.minor_words [zh]:\n  + 的\n  + 了\n  + 和\n  + 在\n  + 是\nec.ui [zh]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) 已加载\"\n  gen_done: \"已生成 \\\"{title}\\\"{type} (100%)！\"\n  ready_next: \"[Entity-Cards] {done} 可以继续下一步行动。\"\n  progress_toast: \"[Entity-Cards] {prefix}进度: {percent}% (继续)\"\nie.ui [zh]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) 已加载\"\n  op_thought: \"想法\"\n  op_memory: \"记忆\"\nam.ui [zh]:\n  boot_loaded: \"aid-modules v{version}{git} 已加载\"\ncommon.honorifics [ja]:\n  + さん\n  + さま\n  + くん\n  + ちゃん\n  + せんせい\n  + 先生\n  + 様\ncommon.honorifics [ko]:\n  + 씨\n  + 님\n  + 선생님\n  + 박사\ncommon.honorifics [zh]:\n  + 先生\n  + 女士\n  + 小姐\n  + 博士\n  + 老师\n  + 老師"},{"id":"locale-group-south-se-asia","title":"Dict: South & SE Asian Languages","entry":"id: locale-group-south-se-asia\nversion: 1.0.0\nlang: hi,bn,vi,th,id,ms,tl\npriority: 15\nmode: merge\n# Auto-seeded by Loca-LoLa. Rename with [OFF] to disable.\n# Custom SysDict packs (priority: 20+) override these entries.","description":"ec.minor_words [hi,bn]:\n  + का\n  + की\n  + के\n  + में\n  + और\n  + এর\n  + ও\nec.ui [hi]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) लोड हुआ\"\n  ready_next: \"[Entity-Cards] {done} अगली कार्रवाई के लिए तैयार।\"\nie.ui [hi]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) लोड हुआ\"\n  op_thought: \"विचार\"\nam.ui [hi]:\n  boot_loaded: \"aid-modules v{version}{git} लोड हुआ\"\nec.minor_words [vi]:\n  + của\n  + và\n  + trong\n  + là\n  + với\nec.ui [vi]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) đã tải\"\n  ready_next: \"[Entity-Cards] {done} Sẵn sàng cho hành động tiếp theo.\"\nie.ui [vi]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) đã tải\"\n  op_thought: \"SUY NGHĨ\"\nam.ui [vi]:\n  boot_loaded: \"aid-modules v{version}{git} đã tải\"\nec.minor_words [th]:\n  + ของ\n  + และ\n  + ใน\nec.minor_words [id,ms,tl]:\n  + dan\n  + di\n  + ke\n  + yang\n  + ng\n  + sa\n  + at\nec.ui [id,ms]:\n  boot_loaded: \"[Entity-Cards] Ver.{version} ({git}) dimuat\"\n  ready_next: \"[Entity-Cards] {done} Siap untuk aksi berikutnya.\"\nie.ui [id,ms]:\n  boot_loaded: \"[Inner-Entity] {version} ({git}) dimuat\"\n  op_thought: \"PIKIRAN\"\nam.ui [id,ms]:\n  boot_loaded: \"aid-modules v{version}{git} dimuat\"\ncommon.honorifics [hi,bn]:\n  + श्री\n  + श्रीमती\n  + जी\n  + डॉ.\ncommon.honorifics [vi]:\n  + ông\n  + bà\n  + anh\n  + chị\n  + cô\n  + chú\ncommon.honorifics [th]:\n  + คุณ\n  + นาย\n  + นาง\n  + นางสาว\n  + ดร.\ncommon.honorifics [id,ms,tl]:\n  + pak\n  + bu\n  + bapak\n  + ibu\n  + encik\n  + puan\n  + g.\n  + gng.\n  + bb."}].map(p => Object.freeze(p)));
 function loadCSCP() {
 const root = typeof globalThis !== "undefined" ? globalThis : this;
 if (root.AID_CSCP) return root.AID_CSCP;
@@ -25831,47 +26012,17 @@ const slugifyPackId = (raw) => String(raw || "")
 const ensureLocalePacksSeeded = (force = false) => {
 if (!Array.isArray(cards)) return 0;
 if (!force && LoLa.packsSeeded) return 0;
-const existingIds = new Set();
-for (const c of cards) {
-if (!c || typeof c !== "object") continue;
-if (String(c.type || "").trim().toLowerCase() !== "sysdict") continue;
-const entryStr = String(c.entry || "");
-const idMatch = entryStr.match(/^#?\s*id\s*:\s*(.+)$/im);
-if (idMatch && idMatch[1]) {
-existingIds.add(slugifyPackId(idMatch[1]));
-}
-const titleSlug = slugifyPackId(c.title || "");
-if (titleSlug) existingIds.add(titleSlug);
-}
-const addFn = (typeof addStoryCard === "function")
-? addStoryCard
-: (typeof globalThis.addStoryCard === "function" ? globalThis.addStoryCard : null);
 let added = 0;
-for (const pack of TIER1_LOCALE_PACKS) {
-if (existingIds.has(pack.id)) continue;
-const beforeLen = cards.length;
-if (addFn) {
-addFn("", pack.entry, "SysDict", pack.title, pack.description);
+if (Dict && typeof Dict.seedPacks === "function") {
+const res = Dict.seedPacks(TIER1_LOCALE_PACKS, { storyCards: cards });
+added = res.added;
+if (Array.isArray(LoLa.seededDictPacks)) {
+for (const id of res.ids) {
+if (!LoLa.seededDictPacks.includes(id)) LoLa.seededDictPacks.push(id);
 }
-if (cards.length === beforeLen) {
-cards.push({
-title: pack.title,
-keys: "",
-entry: pack.entry,
-type: "SysDict",
-description: pack.description
-});
 }
-existingIds.add(pack.id);
-if (Array.isArray(LoLa.seededDictPacks) && !LoLa.seededDictPacks.includes(pack.id)) {
-LoLa.seededDictPacks.push(pack.id);
-}
-added++;
 }
 LoLa.packsSeeded = true;
-if (added > 0 && Dict && typeof Dict.clearCache === "function") {
-Dict.clearCache();
-}
 return added;
 };
 const getLolaHelp = () => {
@@ -26074,8 +26225,8 @@ const parsed = Getopt.parse(rawRest, {
 "help|h|?": { type: "boolean" },
 "version|v": { type: "boolean" },
 "info|i": { type: "boolean" },
-"on": { type: "boolean" },
-"off": { type: "boolean" },
+"on|enable": { type: "boolean" },
+"off|disable": { type: "boolean" },
 "packs": { type: "boolean" },
 "list|l": { type: "boolean" }
 });
@@ -26088,8 +26239,8 @@ return `/LOLA error -> ${parsed.errors.join("; ")}\nRun '/lola -h' for usage.`;
 if (/^(?:-h|--help|-\?|help)\b/i.test(rawRest)) flags.help = true;
 else if (/^(?:-v|--version|version)\b/i.test(rawRest)) flags.version = true;
 else if (/^(?:-i|--info|info|diag)\b/i.test(rawRest)) flags.info = true;
-else if (/^(?:--on|on)\b/i.test(rawRest)) flags.on = true;
-else if (/^(?:--off|off)\b/i.test(rawRest)) flags.off = true;
+else if (/^(?:--on|on|--enable|enable)\b/i.test(rawRest)) flags.on = true;
+else if (/^(?:--off|off|--disable|disable)\b/i.test(rawRest)) flags.off = true;
 else if (/^--packs\b/i.test(rawRest)) flags.packs = true;
 else if (/^(?:-l|--list)\b/i.test(rawRest)) {
 flags.list = true;

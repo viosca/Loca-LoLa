@@ -152,3 +152,37 @@ ec.minor_words [ca,gl]:
   + el
   + i
   + en
+common.honorifics [es]:
+  + sr.
+  + sra.
+  + srta.
+  + dr.
+  + dra.
+  + don
+  + doña
+common.honorifics [fr]:
+  + m.
+  + mme
+  + mlle
+  + dr
+  + prof.
+  + monsieur
+  + madame
+  + mademoiselle
+common.honorifics [it]:
+  + sig.
+  + sig.ra
+  + sig.na
+  + dott.
+  + dott.ssa
+  + prof.
+  + signor
+  + signora
+common.honorifics [pt]:
+  + sr.
+  + sra.
+  + srta.
+  + dr.
+  + dra.
+  + dom
+  + dona
